@@ -181,8 +181,9 @@ test(`${layout}: signing out ends the session everywhere`, async ({ page, contex
 
 test(`${layout}: Monitoring shows what the Agent measures, and a restart goes through the Agent and is recorded`, async ({ page, context }) => {
   test.setTimeout(180_000);
-  // While the database restarts, Admin answers 503 for a moment and the browser reports each such answer.
-  const errors = watchErrors(page, /status of (401|503)/);
+  // While the database restarts, Admin answers 503 for a moment and the browser reports each such answer. On Linux
+  // the restarted container also gets a new network interface on the host, which Chrome reports as a network change.
+  const errors = watchErrors(page, /status of (401|503)|net::ERR_NETWORK_CHANGED/);
   await signIn(page, "monitoring");
   await expect(page.getByRole("heading", { level: 1, name: "Monitoring" })).toBeVisible();
   const cards = page.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 3 }) });
