@@ -101,8 +101,14 @@ administrator, its domain and its certificate.
 
 **Updates.** Riwaq Admin checks this repository's releases for new versions and shows them under Updates, where
 an administrator installs them; a failed update is rolled back. An organization that wants no outside connection
-empties `RIWAQ_RELEASE_REPOSITORY` in `/opt/riwaq/config/riwaq.env` and installs the offline packages
-(`*.riwaq-offline.tar`) from the release page instead.
+empties `RIWAQ_RELEASE_REPOSITORY` in `/opt/riwaq/config/riwaq.env` and installs offline packages instead, under
+Updates in Admin. An offline package is published in parts, because GitHub keeps files under 2 GB. Join them and
+check the result:
+
+```sh
+cat riwaq-$v-$arch.riwaq-offline.tar.part* > riwaq-$v-$arch.riwaq-offline.tar
+sha256sum --ignore-missing -c SHA256SUMS
+```
 
 **Server requirements**
 

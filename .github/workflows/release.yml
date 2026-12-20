@@ -139,7 +139,11 @@ jobs:
             tar -C "bundle-$arch" -czf "$out/riwaq-$version-$arch.tar.gz" "riwaq-$version"
           done
           cp built/images-*/sbom/*.cdx.json "$out/"
+          # GitHub keeps files under 2 GiB, and an offline package is larger: it is published in parts, which
+          # `cat` joins into the same file. The checksums cover the parts and the joined package.
+          for p in "$out"/*.riwaq-offline.tar; do split -b 1900m -d -a 1 "$p" "$p.part"; done
           tool sums -out "$out/SHA256SUMS" "$out"/*
+          rm "$out"/*.riwaq-offline.tar
           ls -l "$out"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
