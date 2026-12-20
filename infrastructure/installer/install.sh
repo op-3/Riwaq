@@ -194,10 +194,20 @@ fi
 image() { # image NAME REF ID: Docker holds the image with exactly this content, under the Agent's local name
   local name="$1" ref="$2" want="$3" got
   [[ "$ref" =~ @sha256:[0-9a-f]{64}$ ]] && [[ "$want" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "the release does not name the $name image by digest and ID."
-  docker image inspect "$want" >/dev/null 2>&1 || docker pull -q "$ref" >>"$LOG" 2>&1 || fail "the $name image $ref is not available."
-  got="$(docker image inspect --format '{{.Id}}' "$want" 2>/dev/null || docker image inspect --format '{{.Id}}' "$ref")"
-  [ "$got" = "$want" ] || fail "the $name image is not the one this release names (its ID is $got)."
-  docker tag "$want" "riwaq/$name:$VERSION"
+  # Docker's classic image store gives an image its configuration's digest as ID, the containerd store its manifest
+  # digest. Both are named by the signed release.
+  local id
+  for id in "$want" "${ref##*@}"; do
+    [ "$(docker image inspect --format '{{.Id}}' "$id" 2>/dev/null)" = "$id" ] && { got="$id"; break; }
+  done
+  if [ -z "${got:-}" ]; then
+    docker pull -q "$ref" >>"$LOG" 2>&1 || fail "the $name image $ref is not available."
+    for id in "$want" "${ref##*@}"; do
+      [ "$(docker image inspect --format '{{.Id}}' "$id" 2>/dev/null)" = "$id" ] && { got="$id"; break; }
+    done
+  fi
+  [ -n "${got:-}" ] || fail "the $name image is not the one this release names."
+  docker tag "$got" "riwaq/$name:$VERSION"
 }
 image agent "$(component agent image)" "$(component agent id)"
 
@@ -220,7 +230,7 @@ while read -r kind name ref id; do
       case "$name" in
         admin|agent|keycloak|portal) image "$name" "$ref" "$id"; IMAGE[$name]="riwaq/$name:$VERSION" ;;
         # The products of the Application Center are installed later, from the same release.
-        *) if docker image inspect "$id" >/dev/null 2>&1; then image "$name" "$ref" "$id"; fi ;;
+        *) if docker image inspect "$id" >/dev/null 2>&1 || docker image inspect "${ref##*@}" >/dev/null 2>&1; then image "$name" "$ref" "$id"; fi ;;
       esac ;;
   esac
 done < <(docker run --rm --network none --user 0:0 -v "$BUNDLE:/bundle:ro" -v "$DIR:/opt/riwaq" --entrypoint /usr/local/bin/agent "riwaq/agent:$VERSION" unpack /bundle /opt/riwaq 2>>"$LOG" || echo "failed")

@@ -51,11 +51,21 @@ var (
 type Component struct {
 	Version string `json:"version"`
 	Image   string `json:"image"` // registry/repository@sha256:… (the manifest digest the registry serves)
-	ID      string `json:"id"`    // sha256:… of the image's configuration: what `docker load` and a pull both yield
+	ID      string `json:"id"`    // sha256:… of the image's configuration: its ID in Docker's classic image store (see IDs)
 	Size    int64  `json:"size"`  // bytes to download, compressed
 	// Migrations of the component's database, when it has one. Riwaq never runs a migration backwards on its own:
 	// a failed update that has changed the database is undone by restoring the backup taken before it.
 	Migrations *Migrations `json:"migrations,omitempty"`
+}
+
+// IDs are the IDs Docker may give the image: its configuration's digest in Docker's classic image store, or the
+// manifest digest in the containerd image store. Both are content digests the signed manifest names.
+func (c Component) IDs() []string {
+	ids := []string{c.ID}
+	if _, digest, ok := strings.Cut(c.Image, "@"); ok && digest != c.ID {
+		ids = append(ids, digest)
+	}
+	return ids
 }
 
 type Migrations struct {

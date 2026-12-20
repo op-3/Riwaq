@@ -145,25 +145,35 @@ func (u Updates) fetch(ctx context.Context, r *Run, m *release.Manifest, compone
 			return &Refused{"bad_release", fmt.Sprintf("The release has no %s.", c)}
 		}
 		name := local(c, m.Version)
-		if id, err := u.Docker.ImageID(ctx, name); err == nil && id == comp.ID {
+		if id, err := u.Docker.ImageID(ctx, name); err == nil && slices.Contains(comp.IDs(), id) {
 			r.Log("info", "%s %s is already on this server", c, comp.Version)
 			continue
 		}
-		if id, err := u.Docker.ImageID(ctx, comp.ID); err != nil || id != comp.ID {
+		if _, ok := u.held(ctx, comp); !ok {
 			r.Log("info", "Downloading %s %s (%d MB)", c, comp.Version, comp.Size>>20)
 			if err := u.Docker.Pull(ctx, comp.Image, func(s string) { r.Log("info", "%s", s) }); err != nil {
 				return &Refused{"download_failed", fmt.Sprintf("%s could not be downloaded: %v", c, err)}
 			}
 		}
-		id, err := u.Docker.ImageID(ctx, comp.ID)
-		if err != nil || id != comp.ID {
+		id, ok := u.held(ctx, comp)
+		if !ok {
 			return &Refused{"digest_mismatch", fmt.Sprintf("The image of %s does not have the content the signed release names.", c)}
 		}
-		if err := u.Docker.Tag(ctx, comp.ID, name); err != nil {
+		if err := u.Docker.Tag(ctx, id, name); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// held is the ID under which Docker holds the component's image with the content the release names.
+func (u Updates) held(ctx context.Context, comp release.Component) (string, bool) {
+	for _, id := range comp.IDs() {
+		if got, err := u.Docker.ImageID(ctx, id); err == nil && got == id {
+			return id, true
+		}
+	}
+	return "", false
 }
 
 // journal is the record of an update in progress, kept so that a failure or an interrupted Agent can put the
@@ -646,11 +656,11 @@ func (u Updates) importPackage(ctx context.Context, r *Run) error {
 		return &Refused{"bad_package", "The package holds more than a manifest, its signature and the images."}
 	}
 	for c, comp := range m.Components {
-		id, err := u.Docker.ImageID(ctx, comp.ID)
-		if err != nil || id != comp.ID {
+		id, ok := u.held(ctx, comp)
+		if !ok {
 			return &Refused{"digest_mismatch", fmt.Sprintf("The package does not hold the image of %s the manifest names.", c)}
 		}
-		if err := u.Docker.Tag(ctx, comp.ID, local(c, m.Version)); err != nil {
+		if err := u.Docker.Tag(ctx, id, local(c, m.Version)); err != nil {
 			return err
 		}
 	}

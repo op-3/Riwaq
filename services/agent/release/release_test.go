@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -159,5 +160,17 @@ func TestCompare(t *testing.T) {
 				t.Errorf("Compare(%s, %s) = %d", order[i], order[j], got)
 			}
 		}
+	}
+}
+
+func TestComponentIDs(t *testing.T) {
+	cfg, manifest := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	c := Component{Image: "ghcr.io/op-3/riwaq-admin@" + manifest, ID: cfg}
+	if got := c.IDs(); !slices.Equal(got, []string{cfg, manifest}) {
+		t.Errorf("IDs: %v", got)
+	}
+	// An image named by its ID alone has one.
+	if got := (Component{Image: "riwaq/admin@" + cfg, ID: cfg}).IDs(); !slices.Equal(got, []string{cfg}) {
+		t.Errorf("IDs of the same digest: %v", got)
 	}
 }

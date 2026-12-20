@@ -43,6 +43,15 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      # In the containerd image store `docker save` keeps the registry's manifests, so an image loaded from a bundle
+      # has the digest the release names on a server with the same store; on a classic store it has its configuration
+      # digest, which the release names as well.
+      - name: Containerd image store
+        run: |
+          f=/etc/docker/daemon.json
+          { [ -s "$f" ] && sudo cat "$f" || echo '{}'; } | jq '.features["containerd-snapshotter"] = true' | sudo tee "$f.new" >/dev/null
+          sudo mv "$f.new" "$f" && sudo systemctl restart docker
+          docker info --format '{{.DriverStatus}}' | grep -q containerd || { echo "Docker does not use the containerd image store"; exit 1; }
       - name: Version and keys
         run: |
           version="${GITHUB_REF_NAME#v}"
@@ -73,7 +82,15 @@ jobs:
             trivy image --format cyclonedx --output "/w/sbom/riwaq-$c-$VERSION-${{ matrix.arch }}.cdx.json" "$tag"
             docker push -q "$tag"
             ref="$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")"
-            id="$(docker image inspect --format '{{.Id}}' "$tag")"
+            [ "$(docker image inspect --format '{{.Id}}' "$tag")" = "${ref##*@}" ] || { echo "$tag: the local ID is not the pushed digest"; exit 1; }
+            # The configuration's digest, which a classic image store gives the image as its ID.
+            raw="$(docker buildx imagetools inspect --raw "$ref")"
+            if jq -e '.manifests' >/dev/null <<<"$raw"; then
+              m="$(jq -r '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "${{ matrix.arch }}") | .digest' <<<"$raw")"
+              raw="$(docker buildx imagetools inspect --raw "${ref%@*}@$m")"
+            fi
+            id="$(jq -r '.config.digest' <<<"$raw")"
+            [[ "$id" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "$tag: no configuration digest"; exit 1; }
             # The compressed layers this architecture downloads; the registry may hold an index with attestations too.
             size="$(docker manifest inspect -v "$ref" | jq '[(if type == "array" then .[] else . end) | (.SchemaV2Manifest // .OCIManifest // {}) | .layers[]?.size] | add // 0')"
             printf '%s"%s":{"version":"%s","image":"%s","id":"%s","size":%s}' "$sep" "$c" "$VERSION" "$ref" "$id" "$size" >>images.json
