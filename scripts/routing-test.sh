@@ -119,6 +119,14 @@ run() {
   for i in $(seq 1 60); do [ "$(reach $admin_host $admin_path/readyz)" = 200 ] && break; [ "$i" = 60 ] && { echo "Admin did not become ready behind Caddy"; exit 1; }; sleep 2; done
   portal_host=${RIWAQ_PORTAL_HOST:-$RIWAQ_SITE}
   for i in $(seq 1 60); do [ "$(reach $portal_host /readyz)" = 200 ] && break; [ "$i" = 60 ] && { echo "Portal did not become ready behind Caddy"; exit 1; }; sleep 2; done
+  # New containers give the host new interfaces whose addresses settle a few seconds later, and Chrome fails every
+  # request in flight when they change (ERR_NETWORK_CHANGED). Wait until they have been the same for 3 seconds.
+  local same=0 before now
+  before="$(ip -o addr 2>/dev/null || true)"
+  for i in $(seq 1 30); do
+    sleep 1; now="$(ip -o addr 2>/dev/null || true)"
+    if [ "$now" = "$before" ]; then same=$((same + 1)); [ $same -ge 3 ] && break; else same=0; before="$now"; fi
+  done
   npx playwright test -c tests/routing/playwright.config.ts --reporter=line
   [ -n "${KEEP:-}" ] || { compose logs --no-color > "$work/$1.log" 2>&1; compose down --volumes --remove-orphans; }
   trap - EXIT
