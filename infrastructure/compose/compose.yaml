@@ -272,7 +272,7 @@ services:
   # out but nothing else on it. No published port. Its signatures are kept in the clamav volume.
   clamav:
     <<: *service
-    image: clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
+    image: clamav/clamav-debian:1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a
     profiles: [scanner]
     environment:
       # Files up to 2,000 MB are checked; larger ones are reported as too large, never passed as clean.
