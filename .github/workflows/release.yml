@@ -134,7 +134,7 @@ jobs:
             b="$PWD/bundle-$arch/riwaq-$version"; mkdir -p "$b"
             cp "$m" "$b/riwaq-release.json"; cp "$m.sig" "$b/riwaq-release.json.sig"
             cp "built/images-$arch/images.tar" "$b/"
-            sed "s|@RELEASE_KEYS@|$KEYS|" infrastructure/installer/install.sh >"$b/install.sh"; chmod 0755 "$b/install.sh"
+            sed -e "s|@RELEASE_KEYS@|$KEYS|" -e "s|@RELEASE_REPOSITORY@|$GITHUB_REPOSITORY|" infrastructure/installer/install.sh >"$b/install.sh"; chmod 0755 "$b/install.sh"
             grep -q '@RELEASE_KEYS@' "$b/install.sh" && { echo "the installer has no keys"; exit 1; }
             tar -C "bundle-$arch" -czf "$out/riwaq-$version-$arch.tar.gz" "riwaq-$version"
           done

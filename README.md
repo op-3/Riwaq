@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-5747A6"></a>
-  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-1E1E20">
+  <a href="https://github.com/op-3/Riwaq/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/op-3/Riwaq?color=1E1E20"></a>
   <a href="https://github.com/op-3/Riwaq/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/op-3/Riwaq/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
@@ -20,9 +20,9 @@ infrastructure and data.
 Riwaq (رِواق) runs on one server that the organization owns, for one organization. Accounts, sign-in, apps and files
 stay on that server, and every screen works in Arabic and English from the same implementation.
 
-> [!IMPORTANT]
-> **Riwaq is pre-release software.** No version has been released yet. It has not been independently audited and
-> is not yet recommended for production use. The code is published so it can be read, built, tested and discussed.
+> [!NOTE]
+> **Riwaq 0.1.0 is the first release.** It has not been independently audited, and it has had little use outside
+> its developers' own testing. Read the [known limitations](#known-limitations), and keep backups before you rely on it.
 
 <p align="center">
   <img src=".github/assets/admin.png" alt="Riwaq Admin: the overview of an organization" width="100%">
@@ -74,8 +74,8 @@ All screenshots show a real Riwaq installation, set up for a fictional organizat
 ## Principles
 
 - **Your server, your data.** Riwaq runs on infrastructure the organization controls and sends no usage data
-  anywhere. Its outside connections, such as checking for updates, renewing certificates or fetching malware
-  signatures, are ones the organization sets up, and updates can also be installed from offline packages.
+  anywhere. It connects outside only to check GitHub for new releases, which the organization can turn off and
+  install offline packages instead, and to renew certificates or fetch malware signatures when it uses those.
 - **Arabic and English, equally.** One implementation for both directions; the organization chooses its default and
   each person chooses theirs.
 - **Secure by default.** Every endpoint checks permissions on the server. Sessions stay in the server, not the
@@ -85,15 +85,28 @@ All screenshots show a real Riwaq installation, set up for a fictional organizat
 
 ## Installing
 
-There is no published release yet, so there is nothing to install from GitHub Releases at the moment. Once there is,
-installing will take one command on a fresh server, followed by the setup wizard in the browser:
+Riwaq installs on a fresh server with one command, followed by the setup wizard in the browser. On the server, as
+root, download the bundle for its processor (`amd64` or `arm64`) from the
+[latest release](https://github.com/op-3/Riwaq/releases/latest), check it, unpack it and run the installer:
 
 ```sh
-sudo ./install.sh        # from the unpacked, signature-checked release bundle
+v=0.1.0 arch=amd64
+curl -fLO https://github.com/op-3/Riwaq/releases/download/v$v/riwaq-$v-$arch.tar.gz
+curl -fLO https://github.com/op-3/Riwaq/releases/download/v$v/SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+tar -xzf riwaq-$v-$arch.tar.gz
+cd riwaq-$v && ./install.sh
 ```
 
-The installer checks the server, installs Docker from Docker's signed repository if needed, and prints a one-time
-setup code for the wizard.
+The installer checks the release's signature itself before it installs anything. It checks the server, installs
+Docker from Docker's signed repository if needed, and prints the server's addresses with a one-time setup code.
+Open one of the addresses in a browser and enter the code: the wizard then sets up the organization, its first
+administrator, its domain and its certificate.
+
+**Updates.** Riwaq Admin checks this repository's releases for new versions and shows them under Updates, where
+an administrator installs them; a failed update is rolled back. An organization that wants no outside connection
+empties `RIWAQ_RELEASE_REPOSITORY` in `/opt/riwaq/config/riwaq.env` and installs the offline packages
+(`*.riwaq-offline.tar`) from the release page instead.
 
 **Server requirements**
 
@@ -105,8 +118,20 @@ setup code for the wizard.
 | Disk | 20 GB free or more, plus room for files and backups |
 | Network | Ports 80 and 443, and a domain name for the organization |
 
-Until then, you can run Riwaq from source with the development environment described in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+To run Riwaq from source for development, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Known limitations
+
+- One organization on one server. There is no clustering or high availability.
+- Riwaq has not been independently audited.
+- Not in this release: photos of people, general settings (system name, logo, help links, a maintenance window),
+  global search, removing an installed app, and switching between a public and an uploaded certificate after setup.
+- Directories: only direct members of directory groups are taken, so nested Active Directory groups are not
+  followed. Kerberos is not supported, and nothing is written back to the directory.
+- Identity providers: a person signs in through a provider only with an existing Riwaq account whose email address
+  the provider reports.
+- Invitations and password resets need a mail server, which an administrator sets up in Admin.
+- Riwaq Drive is the only app in the Application Center. Other apps are not part of this release.
 
 ## Built with
 

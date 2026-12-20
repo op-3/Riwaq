@@ -15,6 +15,7 @@ readonly AGENT_GROUP=65532
 # The public keys of Riwaq's releases, "id=base64[@from[~until]],...". Written in when the bundle is built; the
 # Agent and Admin of the release have the same keys built in.
 readonly RELEASE_KEYS="@RELEASE_KEYS@"
+readonly RELEASE_REPOSITORY="@RELEASE_REPOSITORY@" # owner/name on GitHub, where Admin looks for new releases
 YES=0
 ADDRESSES=()
 LOG="$(mktemp)"
@@ -306,6 +307,10 @@ set_env RIWAQ_EDGE_SUBNET "$SUBNET"
 set_env RIWAQ_SETUP_SITES "$SITES"
 FIRST="${SITES%%,*}"; set_env RIWAQ_DEFAULT_SNI "${FIRST#https://}"
 grep -q '^RIWAQ_CADDYFILE=' "$DIR/config/riwaq.env" || set_env RIWAQ_CADDYFILE setup.caddy
+# Kept when present, also when emptied: an organization that installs updates only from offline packages empties it.
+if [[ "$RELEASE_REPOSITORY" == */* ]] && ! grep -q '^RIWAQ_RELEASE_REPOSITORY=' "$DIR/config/riwaq.env"; then
+  set_env RIWAQ_RELEASE_REPOSITORY "$RELEASE_REPOSITORY"
+fi
 # The Agent sees a disk mounted later at backups-second only if /opt/riwaq's mount passes new mounts on, as it
 # does on a server started by systemd. Otherwise the second copy waits until the Agent restarts.
 case "$(findmnt -n -o PROPAGATION --target "$DIR" 2>/dev/null)" in

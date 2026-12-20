@@ -4,9 +4,12 @@ All notable changes to Riwaq are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [Unreleased]
 
-The first public source code of Riwaq. No version has been released yet.
+## [0.1.0] - 2026-12-20
+
+The first release of Riwaq. It has not been independently audited; the known limitations are listed in the
+[README](README.md#known-limitations).
 
 ### Added
 
@@ -20,3 +23,6 @@ The first public source code of Riwaq. No version has been released yet.
   quotas, the organization's file and sharing rules, and optional malware scanning with ClamAV.
 - **Riwaq Agent and the installer**: installation from signed releases, updates with automatic rollback, offline
   packages, encrypted backups and restores, and changing the installation's address.
+
+[Unreleased]: https://github.com/op-3/Riwaq/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/op-3/Riwaq/releases/tag/v0.1.0

@@ -18,8 +18,8 @@ We will acknowledge the report, keep you informed, and credit you in the advisor
 
 ## Supported versions
 
-Riwaq has not been released yet. Until the first release, fixes go into the `main` branch only. After it, security
-fixes go into the latest release.
+Security fixes go into the latest release, currently 0.1.0, and into the `main` branch. Older releases are not
+patched: update to the latest one.
 
 ## Scope
 
