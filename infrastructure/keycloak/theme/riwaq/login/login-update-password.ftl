@@ -6,7 +6,9 @@
 <#elseif section == "form">
   <form id="kc-passwd-update-form" action="${url.loginAction}" method="post" data-once>
     <@parts.field name="password-new" label=msg("passwordNew") type="password" autocomplete="new-password" errors=["password", "password-confirm"] autofocus=true />
-    <#if messagesPerField.existsError("password")><span class="field-error" aria-live="polite">${kcSanitize(messagesPerField.get("password"))?no_esc}</span></#if>
+    <#if messagesPerField.existsError("password")><span class="field-error" aria-live="polite">${kcSanitize(messagesPerField.get("password"))?no_esc}</span>
+    <#-- Keycloak reports a refused password (used recently, too common) for the page, not for the field. -->
+    <#elseif message?has_content && message.type == "error" && !messagesPerField.existsError("password-confirm")><span class="field-error" aria-live="polite">${kcSanitize(message.summary)?no_esc}</span></#if>
     <ul class="rules" data-rules-for="password-new">
       <@rule name="length" value=(passwordPolicies.length)!0 text=msg("rule.length", ((passwordPolicies.length)!0)?c) />
       <@rule name="upperCase" value=(passwordPolicies.upperCase)!0 text=msg("rule.upperCase", ((passwordPolicies.upperCase)!0)?c) />
