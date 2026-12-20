@@ -93,22 +93,31 @@ func Restart(d Docker, self string, grace, wait time.Duration) Kind {
 	}
 }
 
+// steady is how long a service without a health check of its own must keep running to count as started: one that
+// fails at once is seen running for a moment first.
+var steady = 5 * time.Second
+
 // settle waits until a started service runs, healthy if it has a check of its own.
 func settle(ctx context.Context, d Docker, r *Run, name string, wait time.Duration) error {
 	deadline := time.Now().Add(wait)
+	var since time.Time // when a service without a check was first seen running
 	for {
 		s, err := d.Service(ctx, name)
 		if err != nil {
 			return err
 		}
 		switch {
-		case s.State == "running":
-			if s.Health == "" {
-				r.Log("info", "%s is running. It has no health check of its own", name)
-			} else {
-				r.Log("info", "%s is running and reports healthy", name)
-			}
+		case s.State == "running" && s.Health != "":
+			r.Log("info", "%s is running and reports healthy", name)
 			return nil
+		case s.State == "running":
+			if since.IsZero() {
+				since = time.Now()
+			}
+			if time.Since(since) >= steady {
+				r.Log("info", "%s is running. It has no health check of its own", name)
+				return nil
+			}
 		case s.State == "stopped":
 			return &Refused{"stopped_again", name + " started and stopped again. Its own log says why."}
 		case time.Now().After(deadline):

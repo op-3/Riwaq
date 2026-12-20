@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -67,6 +68,8 @@ func (f *fakeDocker) Start(_ context.Context, name string) error {
 }
 
 func TestRestart(t *testing.T) {
+	steady = 2 * time.Second
+	t.Cleanup(func() { steady = 5 * time.Second })
 	ctx := context.Background()
 	up := engine.Service{Name: "postgres", State: "running", Health: "healthy"}
 	cases := []struct {
@@ -78,6 +81,7 @@ func TestRestart(t *testing.T) {
 	}{
 		{"becomes healthy", []engine.Service{{State: "starting", Health: "starting"}, up}, Done, "", ""},
 		{"has no check", []engine.Service{{State: "running"}}, Done, "", ""},
+		{"has no check and exits soon after", []engine.Service{{State: "running"}, {State: "running"}, {State: "stopped"}}, Failed, "stopped_again", "healthy"},
 		{"stops again", []engine.Service{{State: "stopped"}}, Failed, "stopped_again", "healthy"},
 		{"never healthy", []engine.Service{{State: "unhealthy", Health: "unhealthy"}}, Failed, "not_healthy", "healthy"},
 	}
@@ -87,7 +91,7 @@ func TestRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		o, err := m.Start(ctx, "service.restart", map[string]string{"service": "postgres"}, []string{k1, k2, k3, k4}[i], who, "")
+		o, err := m.Start(ctx, "service.restart", map[string]string{"service": "postgres"}, fmt.Sprintf("bbbbbbbb-bbbb-4bbb-8bbb-%012x", i), who, "")
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
