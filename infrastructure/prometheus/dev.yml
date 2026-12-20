@@ -1,0 +1,9 @@
+# Development only (scripts/dev.sh): the servers run on this machine, so Prometheus reads them through the host.
+global: { scrape_interval: 15s, scrape_timeout: 10s }
+scrape_configs:
+  - job_name: riwaq
+    authorization: { credentials_file: /run/riwaq/metrics-token }
+    static_configs:
+      - { targets: ["host.docker.internal:9101"], labels: { app: admin } }
+      - { targets: ["host.docker.internal:9102"], labels: { app: portal } }
+      - { targets: ["host.docker.internal:9103"], labels: { app: drive } }

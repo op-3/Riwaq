@@ -1,0 +1,46 @@
+# The Agent against real Docker, on this machine only. scripts/agent-test.sh starts it, tests it and removes it.
+# The services stand in for an installation: one that becomes healthy, one that takes a while, one that exits.
+x-common: &common
+  labels: { riwaq.env: agent-test }
+  restart: "no"
+  network_mode: none
+  init: true # so that the stand-ins stop when asked, as a real service does
+services:
+  web:
+    <<: *common
+    image: alpine:3.25.1
+    command: ["sh", "-c", "sleep 1; touch /tmp/ok; exec sleep 3600"]
+    stop_grace_period: 1s
+    healthcheck: { test: ["CMD", "test", "-f", "/tmp/ok"], interval: 1s, retries: 30 }
+  slow:
+    <<: *common
+    image: alpine:3.25.1
+    command: ["sh", "-c", "sleep 12; touch /tmp/ok; exec sleep 3600"]
+    stop_grace_period: 1s
+    healthcheck: { test: ["CMD", "test", "-f", "/tmp/ok"], interval: 1s, retries: 60 }
+  # Declared to be restarted with web, as Keycloak is with the database.
+  follower:
+    <<: *common
+    image: alpine:3.25.1
+    command: ["sleep", "3600"]
+    stop_grace_period: 1s
+    depends_on: { web: { condition: service_healthy, restart: true } }
+  gone:
+    <<: *common
+    image: alpine:3.25.1
+    command: ["sh", "-c", "exit 3"]
+  agent:
+    <<: *common
+    image: riwaq-agent:test
+    environment:
+      AGENT_PROJECT: riwaq-agent-test
+      AGENT_TOKEN_FILE: /run/secrets/agent-token
+      AGENT_SOCKET: /run/riwaq/agent.sock
+      AGENT_SOCKET_GROUP: "65532"
+      AGENT_STATE: /var/lib/riwaq-agent
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /proc:/host/proc:ro
+      - "../../.dev/agent-test/token:/run/secrets/agent-token:ro"
+      - "../../.dev/agent-test/run:/run/riwaq"
+      - "../../.dev/agent-test/state:/var/lib/riwaq-agent"

@@ -1,0 +1,99 @@
+/* Riwaq design tokens as a Tailwind theme. Values come from tokens.json (approved design). Light theme only. */
+@theme {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-white: #ffffff;
+  --color-ink: #1e1e20;
+  --color-ink-2: #2e2e32;
+  --color-ink-3: #46464c;
+  --color-canvas: #f0f0f1;
+  --color-surface: #ffffff;
+  --color-subtle: #f7f7f8;
+  --color-line: #e4e4e7;
+  --color-line-2: #d2d2d8;
+  --color-text: #1e1e20;
+  --color-muted: #62626a;
+  --color-faint: #8e8e97;
+  --color-on-dark: #ffffff;
+  --color-on-dark-muted: #a9a9b2;
+  --color-lav: #d7d0f0;
+  --color-lav-deep: #b5a9e8;
+  --color-lav-soft: #efecfa;
+  --color-violet: #5747a6;
+  --color-blush: #fceaf7;
+  --color-pink: #f2c6e4;
+  --color-ok-bg: #ddf0d3;
+  --color-ok: #2c6a1c;
+  --color-ok-dot: #5ba344;
+  --color-warn-bg: #fbebbb;
+  --color-warn: #775000;
+  --color-warn-dot: #d9a21b;
+  --color-bad-bg: #fbdcd9;
+  --color-bad: #a52a22;
+  --color-bad-dot: #db4a3f;
+
+  --spacing: 1px;
+
+  --radius-*: initial;
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+  --radius-shell: 28px;
+  --radius-pill: 999px;
+
+  --font-sans: "Readex Pro", system-ui, sans-serif;
+
+  --text-*: initial;
+  --text-display: 40px;
+  --text-display--line-height: 48px;
+  --text-display--letter-spacing: -0.02em;
+  --text-display--font-weight: 300;
+  --text-number: 36px;
+  --text-number--line-height: 44px;
+  --text-number--letter-spacing: -0.02em;
+  --text-number--font-weight: 300;
+  --text-page: 28px;
+  --text-page--line-height: 36px;
+  --text-page--letter-spacing: -0.02em;
+  --text-page--font-weight: 400;
+  --text-number-md: 26px;
+  --text-number-md--line-height: 32px;
+  --text-number-md--letter-spacing: -0.02em;
+  --text-number-md--font-weight: 300;
+  --text-section: 20px;
+  --text-section--line-height: 28px;
+  --text-card: 16px;
+  --text-card--line-height: 24px;
+  --text-card--font-weight: 500;
+  --text-body: 14px;
+  --text-body--line-height: 22px;
+  --text-small: 13px;
+  --text-small--line-height: 20px;
+  --text-caption: 12px;
+  --text-caption--line-height: 18px;
+  --text-rail: 11px;
+  --text-rail--line-height: 14px;
+
+  --shadow-*: initial;
+  --shadow-raised: 0 1px 4px 0 rgb(31 31 41 / 0.06);
+  --shadow-popover: 0 8px 24px 0 rgb(31 31 41 / 0.12);
+  --shadow-dialog: 0 24px 60px 0 rgb(31 31 41 / 0.2);
+
+  --breakpoint-*: initial;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1100px;
+}
+
+@layer base {
+  html { color: var(--color-text); background: var(--color-canvas); font: 400 14px/22px var(--font-sans); -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+  /* Letter spacing breaks joined Arabic letters. */
+  :lang(ar) { letter-spacing: 0 !important; }
+  button, [role="button"], label, select { cursor: pointer; }
+  :disabled { cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--color-lav-deep); outline-offset: 0; }
+  @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+}

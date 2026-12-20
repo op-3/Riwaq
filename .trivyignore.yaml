@@ -1,0 +1,35 @@
+# Known findings the image scan (CI and release) accepts, each narrowed to one file and with an end date.
+#
+# The Agent image's Docker Compose binary (v5.8.1, the newest release when written, built by Docker with Go 1.27.4
+# and golang.org/x/net 0.60.0). No Compose release carries the fixes yet. The Agent runs Compose only with fixed
+# arguments against the local Docker socket; Compose serves nothing and fetches only the release's images.
+# When a Compose release has the fixes, raise COMPOSE_VERSION in infrastructure/docker/agent.Dockerfile and drop these.
+vulnerabilities:
+  - id: CVE-2026-78661
+    paths: ["usr/local/bin/docker-compose"]
+    expired_at: 2027-02-28
+    statement: Docker Compose v5.8.1 is the newest release; see above.
+  - id: CVE-2026-97044
+    paths: ["usr/local/bin/docker-compose"]
+    expired_at: 2027-02-28
+    statement: Docker Compose v5.8.1 is the newest release; see above.
+  - id: CVE-2026-97047
+    paths: ["usr/local/bin/docker-compose"]
+    expired_at: 2027-02-28
+    statement: Docker Compose v5.8.1 is the newest release; see above.
+  - id: CVE-2026-97048
+    paths: ["usr/local/bin/docker-compose"]
+    expired_at: 2027-02-28
+    statement: Docker Compose v5.8.1 is the newest release; see above.
+  - id: CVE-2026-97049
+    paths: ["usr/local/bin/docker-compose"]
+    expired_at: 2027-02-28
+    statement: Docker Compose v5.8.1 is the newest release; see above.
+  - id: CVE-2026-97050
+    paths: ["usr/local/bin/docker-compose"]
+    expired_at: 2027-02-28
+    statement: Docker Compose v5.8.1 is the newest release; see above.
+  - id: CVE-2026-97053
+    paths: ["usr/local/bin/docker-compose"]
+    expired_at: 2027-02-28
+    statement: Docker Compose v5.8.1 is the newest release; see above.

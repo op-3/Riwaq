@@ -1,0 +1,36 @@
+name: Feature request
+description: Suggest an improvement to Riwaq.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Riwaq Admin
+        - Riwaq SSO (sign-in)
+        - Riwaq Portal
+        - Riwaq Drive
+        - Riwaq Agent, installer, updates or backup
+        - Something new
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What is hard or impossible today, and for whom.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: How it could work. Mention both languages (English and Arabic) if the interface changes.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

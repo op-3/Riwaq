@@ -1,0 +1,39 @@
+# Shared by both layouts. Values come from the environment, which the installer writes.
+#   RIWAQ_TLS  what follows "tls": an email address (a public certificate is requested), "internal"
+#              (Caddy's own authority), or the paths of a certificate and its key (an organization's own).
+(riwaq_site) {
+	tls {$RIWAQ_TLS}
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	# While a product is stopped for an update or a restore, people see that it is being maintained; programs
+	# calling an API get a problem they can read. Nothing else is said about what is behind.
+	handle_errors 502 503 504 {
+		header Retry-After 20
+		header Cache-Control no-store
+		@api path */api/*
+		handle @api {
+			header Content-Type application/problem+json
+			respond `{"type":"about:blank","title":"Service Unavailable","status":503,"code":"maintenance","detail":"Riwaq is being maintained."}` 503
+		}
+		handle {
+			root * /etc/caddy/maintenance
+			rewrite * /index.html
+			header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"
+			file_server {
+				status 503
+			}
+		}
+	}
+}
+
+# Only what signing in needs reaches Keycloak. Its administration console, its master realm, its health and
+# its metrics are not reachable from outside. {args[0]} is the path Keycloak runs under, empty on its own domain.
+(riwaq_sso) {
+	@signin path {args[0]}/realms/riwaq/* {args[0]}/resources/*
+	handle @signin {
+		reverse_proxy keycloak:8080
+	}
+}

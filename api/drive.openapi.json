@@ -1,0 +1,3855 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Riwaq Drive API",
+    "version": "v1",
+    "license": {
+      "name": "AGPL-3.0-only",
+      "identifier": "AGPL-3.0-only"
+    },
+    "description": "The API behind Riwaq Drive. A browser session is the only way in, except for links (/api/v1/links), which need none when they reach people outside.\n\nRoles on an item: Viewer, Contributor, Editor, Manager, Owner. An item the person may not see answers 404, never 403. Every request is checked against Drive's copy of Admin's directory feed (the app on, the person allowed) and against the organization's rules (link, sharing, size and kinds). A test holds this file to the router. Request and response bodies are the TypeScript types in `apps/drive/frontend/app/lib/api.ts`."
+  },
+  "servers": [
+    {
+      "url": "/drive",
+      "description": "Behind the reverse proxy, in the single-domain layout. With a domain of its own the prefix is empty. The service itself listens without it."
+    }
+  ],
+  "tags": [
+    {
+      "name": "Session"
+    },
+    {
+      "name": "Service"
+    },
+    {
+      "name": "Account"
+    },
+    {
+      "name": "Items"
+    },
+    {
+      "name": "Uploads"
+    },
+    {
+      "name": "Versions"
+    },
+    {
+      "name": "Trash"
+    },
+    {
+      "name": "Activity"
+    },
+    {
+      "name": "Sharing"
+    },
+    {
+      "name": "Shared Drives"
+    },
+    {
+      "name": "Links"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Secure-riwaq_drive_session",
+        "description": "Opaque session cookie set by /auth/callback after signing in with Riwaq's sign-in service. HttpOnly; nothing is kept in browser storage."
+      }
+    },
+    "parameters": {
+      "RiwaqRequest": {
+        "name": "X-Riwaq-Request",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Any value. Together with a matching Origin header it shows that the request comes from Riwaq's own pages."
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "required": [
+          "status",
+          "title",
+          "code"
+        ],
+        "properties": {
+          "status": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "Stable, for programs"
+          },
+          "detail": {
+            "type": "string",
+            "description": "For people, in English"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Field name to problem code, when the code is \"invalid\""
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/api/v1/activity": {
+      "get": {
+        "tags": [
+          "Activity"
+        ],
+        "summary": "What happened lately in what the person may see",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Activity"
+      }
+    },
+    "/api/v1/archive": {
+      "get": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "Downloads several items as one ZIP archive (query id, repeated)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "The archive"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The file is locked: quarantined (malware found), scan_pending, scan_failed, or locked_inside (a folder holds such a file)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Archive"
+      }
+    },
+    "/api/v1/directory": {
+      "get": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "People who may use Drive, and groups, to share with; the person asking is left out. Query q",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Directory"
+      }
+    },
+    "/api/v1/drives": {
+      "get": {
+        "tags": [
+          "Shared Drives"
+        ],
+        "summary": "The Shared Drives the person is a member of",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Drives"
+      },
+      "post": {
+        "tags": [
+          "Shared Drives"
+        ],
+        "summary": "Creates a Shared Drive, if the organization lets this person",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1Drives"
+      }
+    },
+    "/api/v1/drives/{id}": {
+      "get": {
+        "tags": [
+          "Shared Drives"
+        ],
+        "summary": "One Shared Drive",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiV1DrivesId"
+      },
+      "patch": {
+        "tags": [
+          "Shared Drives"
+        ],
+        "summary": "Renames a Shared Drive or changes its description (Manager)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "patchApiV1DrivesId"
+      },
+      "delete": {
+        "tags": [
+          "Shared Drives"
+        ],
+        "summary": "Deletes an empty Shared Drive (Manager)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The drive still holds items (not_empty)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "deleteApiV1DrivesId"
+      }
+    },
+    "/api/v1/drives/{id}/activity": {
+      "get": {
+        "tags": [
+          "Shared Drives"
+        ],
+        "summary": "What happened in a Shared Drive",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiV1DrivesIdActivity"
+      }
+    },
+    "/api/v1/drives/{id}/members": {
+      "get": {
+        "tags": [
+          "Shared Drives"
+        ],
+        "summary": "A Shared Drive's members and their roles",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiV1DrivesIdMembers"
+      },
+      "put": {
+        "tags": [
+          "Shared Drives"
+        ],
+        "summary": "Sets a Shared Drive's members; a drive always keeps a Manager",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The last Manager would be removed (last_manager)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "putApiV1DrivesIdMembers"
+      }
+    },
+    "/api/v1/favorites": {
+      "get": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "The person's favourites",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Favorites"
+      }
+    },
+    "/api/v1/folders": {
+      "post": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "Creates a folder",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A name already used in that folder (name_taken)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1Folders"
+      }
+    },
+    "/api/v1/items": {
+      "get": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "A folder's contents (parent; none is My Drive, or a Shared Drive's root), sorted, paged",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Items"
+      }
+    },
+    "/api/v1/items/copy": {
+      "post": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "Copies files to a folder, within the quota",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The file is locked: quarantined (malware found), scan_pending, scan_failed, or locked_inside (a folder holds such a file)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "The quota would be exceeded (quota_exceeded)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "More items than can be copied at once (too_many)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1ItemsCopy"
+      }
+    },
+    "/api/v1/items/delete": {
+      "post": {
+        "tags": [
+          "Trash"
+        ],
+        "summary": "Deletes items from the trash for good",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1ItemsDelete"
+      }
+    },
+    "/api/v1/items/move": {
+      "post": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "Moves items to another folder; a move that would put a folder inside itself is refused",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A name already used there (name_taken), or a folder into itself or a folder inside it (into_itself)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1ItemsMove"
+      }
+    },
+    "/api/v1/items/restore": {
+      "post": {
+        "tags": [
+          "Trash"
+        ],
+        "summary": "Restores items from the trash to where they were, or to My Drive if that is gone",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1ItemsRestore"
+      }
+    },
+    "/api/v1/items/trash": {
+      "post": {
+        "tags": [
+          "Trash"
+        ],
+        "summary": "Moves items to the trash",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1ItemsTrash"
+      }
+    },
+    "/api/v1/items/{id}": {
+      "get": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "One item, its place and what the person may do with it",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiV1ItemsId"
+      },
+      "patch": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "Renames an item (Editor or above)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A name already used in that folder (name_taken)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "patchApiV1ItemsId"
+      }
+    },
+    "/api/v1/items/{id}/access": {
+      "get": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Who has access to an item and how, its link, and what the person may change",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiV1ItemsIdAccess"
+      }
+    },
+    "/api/v1/items/{id}/activity": {
+      "get": {
+        "tags": [
+          "Activity"
+        ],
+        "summary": "What happened to an item, newest first",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiV1ItemsIdActivity"
+      }
+    },
+    "/api/v1/items/{id}/content": {
+      "get": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "Downloads a file, as an attachment, with ranges",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "The file"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The file is locked: quarantined (malware found), scan_pending, scan_failed, or locked_inside (a folder holds such a file)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiV1ItemsIdContent"
+      }
+    },
+    "/api/v1/items/{id}/favorite": {
+      "put": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "Marks an item as a favourite of this person",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "putApiV1ItemsIdFavorite"
+      },
+      "delete": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "Removes an item from this person's favourites",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "deleteApiV1ItemsIdFavorite"
+      }
+    },
+    "/api/v1/items/{id}/link": {
+      "put": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Creates or changes the item's link: who it reaches, role, password, end date, within the organization's rules",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "putApiV1ItemsIdLink"
+      },
+      "delete": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Turns the item's link off",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "deleteApiV1ItemsIdLink"
+      }
+    },
+    "/api/v1/items/{id}/owner": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Gives the item to another person; the giver stays an Editor",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1ItemsIdOwner"
+      }
+    },
+    "/api/v1/items/{id}/preview": {
+      "get": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "What a preview of the file can show: image, video, audio, PDF or text, or why there is none",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The file is locked: quarantined (malware found), scan_pending, scan_failed, or locked_inside (a folder holds such a file)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiV1ItemsIdPreview"
+      }
+    },
+    "/api/v1/items/{id}/requests": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Asks the owner for access to an item the person found by a link",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1ItemsIdRequests"
+      }
+    },
+    "/api/v1/items/{id}/shares": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Shares an item with people or groups at a role (Manager or above; within the organization's rules)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1ItemsIdShares"
+      }
+    },
+    "/api/v1/items/{id}/shares/{kind}/{principal}": {
+      "delete": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Removes a person's or a group's access (kind person or group)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "principal",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "deleteApiV1ItemsIdSharesKindPrincipal"
+      }
+    },
+    "/api/v1/items/{id}/show": {
+      "get": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "The bytes a preview shows, of fixed types only and still as an attachment, under a policy that runs nothing",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "The previewed content"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The file is locked: quarantined (malware found), scan_pending, scan_failed, or locked_inside (a folder holds such a file)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiV1ItemsIdShow"
+      }
+    },
+    "/api/v1/items/{id}/versions": {
+      "get": {
+        "tags": [
+          "Versions"
+        ],
+        "summary": "A file's versions",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiV1ItemsIdVersions"
+      }
+    },
+    "/api/v1/items/{id}/versions/{version}": {
+      "delete": {
+        "tags": [
+          "Versions"
+        ],
+        "summary": "Removes a version that is not the current one (Editor or above)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "deleteApiV1ItemsIdVersionsVersion"
+      }
+    },
+    "/api/v1/items/{id}/versions/{version}/restore": {
+      "post": {
+        "tags": [
+          "Versions"
+        ],
+        "summary": "Makes an earlier version the current one (Editor or above)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1ItemsIdVersionsVersionRestore"
+      }
+    },
+    "/api/v1/links/{token}": {
+      "get": {
+        "tags": [
+          "Links"
+        ],
+        "summary": "What a link opens: name, kind, size, and whether it needs a password or the organization's sign-in",
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The link has ended, needs the organization's sign-in, the password is not right (wrong_password), or Drive is off or in maintenance",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiV1LinksToken"
+      }
+    },
+    "/api/v1/links/{token}/content": {
+      "get": {
+        "tags": [
+          "Links"
+        ],
+        "summary": "Downloads what a link opens, if it allows downloads",
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "The file"
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "The file is locked: quarantined (malware found), scan_pending, scan_failed, or locked_inside (a folder holds such a file)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The link has ended, needs the organization's sign-in, the password is not right (wrong_password), or Drive is off or in maintenance",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiV1LinksTokenContent"
+      }
+    },
+    "/api/v1/links/{token}/unlock": {
+      "post": {
+        "tags": [
+          "Links"
+        ],
+        "summary": "Gives a link's password; after repeated wrong passwords the link is locked for a quarter of an hour",
+        "security": [
+          {},
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong passwords (link_locked)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The link has ended, needs the organization's sign-in, the password is not right (wrong_password), or Drive is off or in maintenance",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1LinksTokenUnlock"
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "The signed-in person and their storage: used, quota, and the organization's rules that apply to them",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Me"
+      }
+    },
+    "/api/v1/recent": {
+      "get": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "Files the person opened or changed lately",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Recent"
+      }
+    },
+    "/api/v1/requests": {
+      "get": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Requests for access waiting for this person",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Requests"
+      }
+    },
+    "/api/v1/requests/{id}": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Grants or declines a request for access",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1RequestsId"
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "tags": [
+          "Items"
+        ],
+        "summary": "Finds items by name among what the person may see (q, kind, owner, modified); names only, not contents",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Search"
+      }
+    },
+    "/api/v1/shared": {
+      "get": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Items shared with the person",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Shared"
+      }
+    },
+    "/api/v1/storage": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "What the person's storage holds, by kind, against their quota",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Storage"
+      }
+    },
+    "/api/v1/trash": {
+      "get": {
+        "tags": [
+          "Trash"
+        ],
+        "summary": "What the person has in the trash",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Trash"
+      }
+    },
+    "/api/v1/trash/empty": {
+      "post": {
+        "tags": [
+          "Trash"
+        ],
+        "summary": "Deletes everything in the person's trash for good",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1TrashEmpty"
+      }
+    },
+    "/api/v1/uploads": {
+      "get": {
+        "tags": [
+          "Uploads"
+        ],
+        "summary": "The person's unfinished uploads, to resume",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Uploads"
+      },
+      "post": {
+        "tags": [
+          "Uploads"
+        ],
+        "summary": "Begins an upload: name, folder, size; refused over the quota, the size limit or a blocked kind",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "The quota would be exceeded (quota_exceeded)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1Uploads"
+      }
+    },
+    "/api/v1/uploads/{id}": {
+      "get": {
+        "tags": [
+          "Uploads"
+        ],
+        "summary": "An upload and the parts received",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiV1UploadsId"
+      },
+      "delete": {
+        "tags": [
+          "Uploads"
+        ],
+        "summary": "Cancels an upload and removes its parts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "deleteApiV1UploadsId"
+      }
+    },
+    "/api/v1/uploads/{id}/complete": {
+      "post": {
+        "tags": [
+          "Uploads"
+        ],
+        "summary": "Finishes an upload: a new file, or a new version of one with the same name",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A name already used (name_taken)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postApiV1UploadsIdComplete"
+      }
+    },
+    "/api/v1/uploads/{id}/parts/{n}": {
+      "put": {
+        "tags": [
+          "Uploads"
+        ],
+        "summary": "One part: its length announced and its SHA-256 in X-Riwaq-Checksum (base64), checked by the store before it keeps anything",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "putApiV1UploadsIdPartsN"
+      }
+    },
+    "/auth/backchannel": {
+      "post": {
+        "tags": [
+          "Session"
+        ],
+        "summary": "Back-channel logout from the sign-in service: a signed logout token ends the matching sessions",
+        "security": [],
+        "responses": {
+          "2XX": {
+            "description": "Sessions ended"
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postAuthBackchannel"
+      }
+    },
+    "/auth/callback": {
+      "get": {
+        "tags": [
+          "Session"
+        ],
+        "summary": "Ends signing in: checks state, nonce and audience, sets the session cookie, redirects",
+        "security": [],
+        "responses": {
+          "2XX": {
+            "description": "Redirect into the app"
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAuthCallback"
+      }
+    },
+    "/auth/login": {
+      "get": {
+        "tags": [
+          "Session"
+        ],
+        "summary": "Starts signing in with Riwaq's sign-in service (authorization code with PKCE); redirects",
+        "security": [],
+        "responses": {
+          "2XX": {
+            "description": "Redirect to the sign-in service"
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAuthLogin"
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "Session"
+        ],
+        "summary": "Ends the session here and at the sign-in service",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Signed out"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postAuthLogout"
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": [
+          "Service"
+        ],
+        "summary": "The process answers",
+        "security": [],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getHealthz"
+      }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [
+          "Service"
+        ],
+        "summary": "Ready to serve: the database answers and the directory has been read from Admin (503 not_ready otherwise)",
+        "security": [],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is not available (not_ready)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getReadyz"
+      }
+    }
+  }
+}

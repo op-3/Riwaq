@@ -1,0 +1,72 @@
+# Riwaq .gitignore
+# Material kept only on maintainers' machines, never published.
+/uiux/
+/docs/
+/launch-video/
+/prompt.md
+/IMPLEMENTATION_STATUS.md
+/.local/
+
+# Editor configuration
+.cursor/
+.idea/
+.vscode/
+*.code-workspace
+*.swp
+*~
+
+# Dependencies and build output
+node_modules/
+build/
+dist/
+.react-router/
+coverage/
+*.tsbuildinfo
+/bin/
+*.exe
+*.test
+*.out
+go.work.local
+
+# Test output
+test-results/
+playwright-report/
+blob-report/
+
+# Copied into the Keycloak theme by scripts/build-keycloak-theme.mjs (and by its image build)
+/infrastructure/keycloak/theme/riwaq/login/resources/css/*
+!/infrastructure/keycloak/theme/riwaq/login/resources/css/riwaq.css
+/infrastructure/keycloak/theme/riwaq/login/resources/img/
+
+# Secrets and local state. Test fixtures under testdata/ are made for tests and hold no real secret.
+/.dev/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+!**/testdata/**
+/secrets/
+/data/
+
+# Archives, dumps, backups and logs
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.riwaq-backup
+*.riwaq-offline.tar
+*.dump
+*.sql.gz
+*.log
+*.mp4
+*.mov
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini

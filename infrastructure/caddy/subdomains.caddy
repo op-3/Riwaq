@@ -1,0 +1,42 @@
+# A domain for each product.
+#   RIWAQ_ADMIN_HOST  for example admin.example.om
+#   RIWAQ_SSO_HOST    for example sso.example.om
+#   RIWAQ_PORTAL_HOST for example portal.example.om
+#   RIWAQ_DRIVE_HOST  for example drive.example.om, once Drive is installed (empty before: no site)
+# RIWAQ_DEFAULT_SNI  the certificate for a visitor that names no server, as browsers do for an IP address:
+#                    the setup address while setup hands over, then Admin's host.
+{
+	default_sni {$RIWAQ_DEFAULT_SNI}
+}
+
+import common.caddy
+
+{$RIWAQ_ADMIN_HOST} {
+	import riwaq_site
+	reverse_proxy admin:8080
+}
+
+# Drive's domain shares this block: an empty address drops out of the list, so until Drive is installed there is
+# no Drive site at all (a block of its own would need an address).
+{$RIWAQ_PORTAL_HOST} {$RIWAQ_DRIVE_HOST} {
+	import riwaq_site
+	@drive expression `{http.request.host} == "{$RIWAQ_DRIVE_HOST}"`
+	handle @drive {
+		reverse_proxy drive:8080
+	}
+	handle {
+		reverse_proxy portal:8080
+	}
+}
+
+{$RIWAQ_SSO_HOST} {
+	import riwaq_site
+	import riwaq_sso ""
+	handle {
+		respond 404
+	}
+}
+
+# During setup the installation's own files add the server's own addresses, which still lead to the setup
+# wizard (written and removed by Riwaq Agent). Nothing is there afterwards.
+import /etc/riwaq-caddy/*.caddy

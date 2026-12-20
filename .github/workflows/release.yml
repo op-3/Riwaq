@@ -1,0 +1,153 @@
+# Makes a release from a pushed tag vX.Y.Z: tests, images in GHCR, signed manifests, installer bundles, offline
+# packages, SBOMs (CycloneDX, one per image), checksums and provenance, and a draft GitHub release that a maintainer reads and publishes.
+#
+# Needs, set up by the project's maintainers:
+#   variable RIWAQ_RELEASE_KEYS        the trusted public keys, "id=base64[@from[~until]],…" (public, not secret)
+#   variable RIWAQ_SIGNING_KEY_ID      the ID of the key that signs this release
+#   environment "release" with the secret RIWAQ_SIGNING_KEY (base64 Ed25519 seed) and a required reviewer
+name: Release
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    name: Images (${{ matrix.arch }})
+    needs: tests
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    env:
+      KEYS: ${{ vars.RIWAQ_RELEASE_KEYS }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Version and keys
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -q "\"version\": \"$version\"" release/release.json || { echo "release/release.json is not for $version"; exit 1; }
+          [[ "$KEYS" == *=* ]] || { echo "RIWAQ_RELEASE_KEYS is not set: a build without keys trusts no release"; exit 1; }
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+          echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >>"$GITHUB_ENV"
+      - name: Build and push
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          mkdir -p sbom
+          trivy() {
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/w" -v trivy-cache:/root/.cache \
+              aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 "$@"
+          }
+          node scripts/build-keycloak-theme.mjs
+          printf '{' >images.json
+          sep=""
+          for c in admin agent keycloak portal drive drive-preview; do
+            tag="$REGISTRY/riwaq-$c:$VERSION-${{ matrix.arch }}"
+            docker build --pull -f "infrastructure/docker/$c.Dockerfile" --build-arg VERSION="$VERSION" \
+              --build-arg RELEASE_KEYS="$KEYS" --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+              --label org.opencontainers.image.revision="$GITHUB_SHA" --label org.opencontainers.image.version="$VERSION" -t "$tag" .
+            # Nothing with a known, fixable vulnerability is published; each image's SBOM goes with the release.
+            trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /w/.trivyignore.yaml --exit-code 1 "$tag"
+            trivy image --format cyclonedx --output "/w/sbom/riwaq-$c-$VERSION-${{ matrix.arch }}.cdx.json" "$tag"
+            docker push -q "$tag"
+            ref="$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")"
+            id="$(docker image inspect --format '{{.Id}}' "$tag")"
+            # The compressed layers this architecture downloads; the registry may hold an index with attestations too.
+            size="$(docker manifest inspect -v "$ref" | jq '[(if type == "array" then .[] else . end) | (.SchemaV2Manifest // .OCIManifest // {}) | .layers[]?.size] | add // 0')"
+            printf '%s"%s":{"version":"%s","image":"%s","id":"%s","size":%s}' "$sep" "$c" "$VERSION" "$ref" "$id" "$size" >>images.json
+            sep=","
+          done
+          printf '}' >>images.json
+          jq . images.json
+          # The bundle and the offline package carry the images, Riwaq's and the pinned ones it runs beside.
+          others="$(sed -n 's/^ *image: \([a-z].*@sha256:[0-9a-f]*\)$/\1/p' infrastructure/compose/compose.yaml)"
+          for o in $others; do docker pull -q "$o"; done
+          docker save -o images.tar $(for c in admin agent keycloak portal drive drive-preview; do echo "$REGISTRY/riwaq-$c:$VERSION-${{ matrix.arch }}"; done) $others
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images-${{ matrix.arch }}
+          path: |
+            images.json
+            images.tar
+            sbom/
+          retention-days: 3
+
+  release:
+    name: Sign and draft the release
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      KEYS: ${{ vars.RIWAQ_RELEASE_KEYS }}
+      KEY_ID: ${{ vars.RIWAQ_SIGNING_KEY_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          path: built
+      - name: Manifests, bundles and packages
+        env:
+          RIWAQ_SIGNING_KEY: ${{ secrets.RIWAQ_SIGNING_KEY }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          tool() { (cd services/agent && go run ./cmd/riwaq-release "$@"); }
+          out="$PWD/out"; mkdir -p "$out"
+          for arch in amd64 arm64; do
+            m="$out/riwaq-release-$arch.json"
+            tool build -def ../../release/release.json -images "../../built/images-$arch/images.json" -files ../.. -commit "$GITHUB_SHA" -out "$m"
+            tool sign -id "$KEY_ID" -out "$m.sig" "$m"
+            # Checked with the keys the images were built with, as an installation will.
+            tool verify -keys "$KEYS" "$m" "$m.sig"
+            tool package -manifest "$m" -signature "$m.sig" -images "$PWD/built/images-$arch/images.tar" -out "$out/riwaq-$version-$arch.riwaq-offline.tar"
+            b="$PWD/bundle-$arch/riwaq-$version"; mkdir -p "$b"
+            cp "$m" "$b/riwaq-release.json"; cp "$m.sig" "$b/riwaq-release.json.sig"
+            cp "built/images-$arch/images.tar" "$b/"
+            sed "s|@RELEASE_KEYS@|$KEYS|" infrastructure/installer/install.sh >"$b/install.sh"; chmod 0755 "$b/install.sh"
+            grep -q '@RELEASE_KEYS@' "$b/install.sh" && { echo "the installer has no keys"; exit 1; }
+            tar -C "bundle-$arch" -czf "$out/riwaq-$version-$arch.tar.gz" "riwaq-$version"
+          done
+          cp built/images-*/sbom/*.cdx.json "$out/"
+          tool sums -out "$out/SHA256SUMS" "$out"/*
+          ls -l "$out"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pre=""; [[ "$GITHUB_REF_NAME" == *-* ]] && pre="--prerelease"
+          gh release create "$GITHUB_REF_NAME" --draft $pre --verify-tag --title "Riwaq ${GITHUB_REF_NAME#v}" \
+            --notes "Read the notes in the Updates section of Riwaq Admin. Checksums: SHA256SUMS. The installer and Riwaq Agent check the signed manifest themselves before they install anything." out/*

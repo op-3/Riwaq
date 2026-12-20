@@ -1,0 +1,10 @@
+# Secret scanning (CI): gitleaks' own rules, with these known test values allowed by their exact text.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fixed values used only by tests in disposable containers"
+regexes = [
+  '''Passw0rd-for-AD-tests''',                     # the Samba test domain's administrator (packages/go-common/testkit)
+  '''kept-as-it-was-0123456789abcdef0123456789''', # a secrets file read by a unit test (services/agent)
+]

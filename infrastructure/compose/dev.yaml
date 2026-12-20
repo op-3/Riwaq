@@ -1,0 +1,89 @@
+# Development services only. Start with scripts/dev.sh, which generates the passwords in .dev/env.
+name: riwaq-dev
+x-common: &common
+  labels: { riwaq.env: dev }
+  restart: "no"
+services:
+  postgres:
+    <<: *common
+    image: postgres:18.7-alpine
+    ports: ["127.0.0.1:15432:5432"]
+    environment: { POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}", KEYCLOAK_DB_PASSWORD: "${KEYCLOAK_DB_PASSWORD}", ADMIN_DB_OWNER_PASSWORD: "${ADMIN_DB_OWNER_PASSWORD}", ADMIN_DB_PASSWORD: "${ADMIN_DB_PASSWORD}" }
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ../postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], interval: 2s, retries: 60 }
+  valkey:
+    <<: *common
+    image: valkey/valkey:9.2.2-alpine
+    command: ["valkey-server", "--requirepass", "${VALKEY_PASSWORD}", "--save", ""]
+    ports: ["127.0.0.1:16379:6379"]
+  keycloak:
+    <<: *common
+    image: quay.io/keycloak/keycloak:26.8.3
+    command: ["start-dev"]
+    volumes:
+      - "../keycloak/theme/riwaq:/opt/keycloak/themes/riwaq:ro"
+      - "../keycloak/password-blacklists/common.txt:/opt/keycloak/data/password-blacklists/riwaq-common.txt:ro"
+    ports: ["127.0.0.1:58080:8080"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/riwaq_keycloak
+      KC_DB_USERNAME: riwaq_keycloak
+      KC_DB_PASSWORD: "${KEYCLOAK_DB_PASSWORD}"
+      KC_BOOTSTRAP_ADMIN_CLIENT_ID: riwaq-bootstrap
+      KC_BOOTSTRAP_ADMIN_CLIENT_SECRET: "${KEYCLOAK_BOOTSTRAP_SECRET}"
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on: { postgres: { condition: service_healthy } }
+  rustfs:
+    <<: *common
+    image: rustfs/rustfs:1.0.7
+    ports: ["127.0.0.1:19000:9000"]
+    environment: { RUSTFS_ACCESS_KEY: "${STORAGE_ACCESS_KEY}", RUSTFS_SECRET_KEY: "${STORAGE_SECRET_KEY}", RUSTFS_CONSOLE_ENABLE: "false" }
+    volumes:
+      - rustfs:/data
+  # Drive's document converter, built from this repository; as in production read-only and without capabilities.
+  drive-preview:
+    <<: *common
+    build: { context: ../.., dockerfile: infrastructure/docker/drive-preview.Dockerfile, labels: { riwaq.env: dev } }
+    image: riwaq-drive-preview:dev
+    ports: ["127.0.0.1:18090:8080"]
+    environment: { PREVIEW_TOKEN: "${DRIVE_PREVIEW_TOKEN}" }
+    read_only: true
+    tmpfs: ["/tmp:size=1g,mode=1777"]
+    cap_drop: [ALL]
+    mem_limit: 2g
+  # The malware scanner, as in production but reachable from this machine. Started by scripts/dev.sh only with
+  # RIWAQ_DEV_SCANNER=1: it uses about a gigabyte of memory (measured 950 MiB once its signatures were loaded).
+  clamav:
+    <<: *common
+    image: clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
+    profiles: [scanner]
+    ports: ["127.0.0.1:13310:3310"]
+    environment: { CLAMD_CONF_StreamMaxLength: 2000M, CLAMD_CONF_MaxFileSize: 2000M, CLAMD_CONF_MaxScanSize: 2000M, CLAMD_CONF_AlertExceedsMax: "yes", FRESHCLAM_CHECKS: "12" }
+    volumes:
+      - clamav:/var/lib/clamav
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    healthcheck: { test: ["CMD-SHELL", "clamdcheck.sh"], interval: 10s, timeout: 10s, retries: 60, start_period: 6m }
+  # Prometheus as in production (scripts/dev.sh), reading the servers on this machine.
+  prometheus:
+    <<: *common
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        umask 077 && printf %s "$$METRICS_TOKEN" > /run/riwaq/metrics-token &&
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=7d
+    environment: { METRICS_TOKEN: "${METRICS_TOKEN}" }
+    ports: ["127.0.0.1:19090:9090"]
+    volumes:
+      - ../prometheus/dev.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+    tmpfs: ["/run/riwaq:size=1m,mode=1777"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+volumes:
+  postgres:
+  rustfs:
+  clamav:
+  prometheus:

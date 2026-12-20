@@ -1,0 +1,476 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Riwaq Portal API",
+    "version": "v1",
+    "license": {
+      "name": "AGPL-3.0-only",
+      "identifier": "AGPL-3.0-only"
+    },
+    "description": "The API behind Riwaq Portal, the page people start from. A browser session is the only way in.\n\nPortal decides from its own copy of Admin's directory feed, on every request, which apps a person may open; it keeps deciding while Admin is down. A test holds this file to the router. Response bodies are the TypeScript types in `apps/portal/frontend/app/lib/api.ts`."
+  },
+  "servers": [
+    {
+      "url": "",
+      "description": "Behind the reverse proxy, in the single-domain layout. With a domain of its own the prefix is empty. The service itself listens without it."
+    }
+  ],
+  "tags": [
+    {
+      "name": "Session"
+    },
+    {
+      "name": "Service"
+    },
+    {
+      "name": "Launcher"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Secure-riwaq_portal_session",
+        "description": "Opaque session cookie set by /auth/callback after signing in with Riwaq's sign-in service. HttpOnly; nothing is kept in browser storage."
+      }
+    },
+    "parameters": {
+      "RiwaqRequest": {
+        "name": "X-Riwaq-Request",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Any value. Together with a matching Origin header it shows that the request comes from Riwaq's own pages."
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "required": [
+          "status",
+          "title",
+          "code"
+        ],
+        "properties": {
+          "status": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "Stable, for programs"
+          },
+          "detail": {
+            "type": "string",
+            "description": "For people, in English"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Field name to problem code, when the code is \"invalid\""
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/api/v1/apps": {
+      "get": {
+        "tags": [
+          "Launcher"
+        ],
+        "summary": "The apps this person may open, each with its address and state: on, maintenance, or unavailable (its server does not answer). Apps that are off or not open to the person are not listed",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Apps"
+      }
+    },
+    "/api/v1/apps/{id}": {
+      "get": {
+        "tags": [
+          "Launcher"
+        ],
+        "summary": "Whether the person may open one app now: allowed with its address, or not with the reason (app_off, maintenance, no_access with the time access ended, unavailable). Core services answer 404",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiV1AppsId"
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "Launcher"
+        ],
+        "summary": "The signed-in person (name, email, job title, language, whether a directory manages them) and the organization's names",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiV1Me"
+      }
+    },
+    "/auth/backchannel": {
+      "post": {
+        "tags": [
+          "Session"
+        ],
+        "summary": "Back-channel logout from the sign-in service: a signed logout token ends the matching sessions",
+        "security": [],
+        "responses": {
+          "2XX": {
+            "description": "Sessions ended"
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postAuthBackchannel"
+      }
+    },
+    "/auth/callback": {
+      "get": {
+        "tags": [
+          "Session"
+        ],
+        "summary": "Ends signing in: checks state, nonce and audience, sets the session cookie, redirects",
+        "security": [],
+        "responses": {
+          "2XX": {
+            "description": "Redirect into the app"
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAuthCallback"
+      }
+    },
+    "/auth/login": {
+      "get": {
+        "tags": [
+          "Session"
+        ],
+        "summary": "Starts signing in with Riwaq's sign-in service (authorization code with PKCE); redirects",
+        "security": [],
+        "responses": {
+          "2XX": {
+            "description": "Redirect to the sign-in service"
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAuthLogin"
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "Session"
+        ],
+        "summary": "Ends the session here and at the sign-in service",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Signed out"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access (not given access, blocked, or access ended), suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "operationId": "postAuthLogout"
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": [
+          "Service"
+        ],
+        "summary": "The process answers",
+        "security": [],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getHealthz"
+      }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [
+          "Service"
+        ],
+        "summary": "Ready to serve: the database answers and the directory has been read from Admin (503 not_ready otherwise)",
+        "security": [],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is not available (not_ready)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getReadyz"
+      }
+    }
+  }
+}

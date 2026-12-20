@@ -1,0 +1,410 @@
+# Riwaq on one server. The installer puts this file at /opt/riwaq/compose.yaml and runs it as
+#   docker compose --project-name riwaq --project-directory /opt/riwaq \
+#     --env-file config/riwaq.env --env-file secrets/secrets.env -f compose.yaml ...
+# config/riwaq.env holds the settings without secrets, secrets/secrets.env the generated secrets (mode 0600).
+# Each service gets only the variables it names below. Riwaq's own images come from the release manifest, by
+# digest; the others are pinned by digest here.
+name: riwaq
+
+x-service: &service
+  restart: unless-stopped
+  labels: { riwaq.installation: "riwaq" }
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+  security_opt: ["no-new-privileges:true"]
+
+x-database: &database
+  DATABASE_URL: "postgres://riwaq_admin_app:${ADMIN_DB_PASSWORD}@postgres:5432/riwaq_admin?sslmode=disable"
+  DATABASE_OWNER_URL: "postgres://riwaq_admin_owner:${ADMIN_DB_OWNER_PASSWORD}@postgres:5432/riwaq_admin?sslmode=disable"
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment:
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+      KEYCLOAK_DB_PASSWORD: "${KEYCLOAK_DB_PASSWORD}"
+      ADMIN_DB_OWNER_PASSWORD: "${ADMIN_DB_OWNER_PASSWORD}"
+      ADMIN_DB_PASSWORD: "${ADMIN_DB_PASSWORD}"
+      PORTAL_DB_OWNER_PASSWORD: "${PORTAL_DB_OWNER_PASSWORD}"
+      PORTAL_DB_PASSWORD: "${PORTAL_DB_PASSWORD}"
+      # Drive's roles, when the installation was created with Drive. Otherwise the Agent makes them when it installs Drive.
+      DRIVE_DB_OWNER_PASSWORD: "${DRIVE_DB_OWNER_PASSWORD:-}"
+      DRIVE_DB_PASSWORD: "${DRIVE_DB_PASSWORD:-}"
+    volumes:
+      - database:/var/lib/postgresql
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    networks: [data]
+    stop_grace_period: 60s
+    shm_size: 256m
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], interval: 5s, timeout: 3s, retries: 30, start_period: 30s }
+
+  valkey:
+    <<: *service
+    image: valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+    # Sessions only. Nothing is written to disk: losing them signs people out, nothing else.
+    # The password reaches it as configuration on standard input, so it never appears among its arguments.
+    command: ["sh", "-c", 'printf "requirepass %s\n" "$$VALKEY_PASSWORD" | exec valkey-server - --save "" --appendonly no']
+    environment: { VALKEY_PASSWORD: "${VALKEY_PASSWORD}", REDISCLI_AUTH: "${VALKEY_PASSWORD}" }
+    networks: [data]
+    healthcheck: { test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG"], interval: 5s, timeout: 3s, retries: 30 }
+
+  keycloak:
+    <<: *service
+    image: "${RIWAQ_KEYCLOAK_IMAGE:?the release names the sign-in service's image}"
+    environment:
+      # A build option, repeated here: Keycloak rebuilds at start for any build option it is not given.
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/riwaq_keycloak
+      KC_DB_USERNAME: riwaq_keycloak
+      KC_DB_PASSWORD: "${KEYCLOAK_DB_PASSWORD}"
+      KC_BOOTSTRAP_ADMIN_CLIENT_ID: riwaq-bootstrap
+      KC_BOOTSTRAP_ADMIN_CLIENT_SECRET: "${KEYCLOAK_BOOTSTRAP_SECRET}"
+      # Caddy ends TLS and is the only one whose forwarded headers are believed.
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: "${SSO_URL:-}"
+      KC_HTTP_RELATIVE_PATH: "${SSO_PATH:-/}"
+      KC_PROXY_HEADERS: xforwarded
+      KC_PROXY_TRUSTED_ADDRESSES: "${RIWAQ_EDGE_SUBNET}"
+      KC_HEALTH_ENABLED: "true"
+    # The organization's own certificate authorities, next to the public ones (written by the Agent only).
+    volumes:
+      - ./trust:/opt/keycloak/conf/truststores:ro
+    networks: [data, edge]
+    # Keycloak's pool keeps connections a database restart closed: it is restarted with the database.
+    depends_on: { postgres: { condition: service_healthy, restart: true } }
+    # Readiness on the management port, which no other network reaches. The image has no curl.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET ${SSO_PATH:-}/health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 5s
+      timeout: 3s
+      start_period: 180s
+      retries: 40
+
+  admin:
+    <<: *service
+    image: "${RIWAQ_ADMIN_IMAGE:?the release names Admin's image}"
+    command: ["serve"]
+    environment:
+      <<: *database
+      PUBLIC_URL: "${ADMIN_URL:-}"
+      INTERNAL_URL: http://admin:8080
+      LISTEN: ":8080"
+      INTERNAL_LISTEN: ":8090"
+      TRUSTED_PROXIES: "${RIWAQ_EDGE_SUBNET}"
+      VALKEY_ADDR: valkey:6379
+      VALKEY_PASSWORD: "${VALKEY_PASSWORD}"
+      KEYCLOAK_URL: "http://keycloak:8080${SSO_PATH:-}"
+      OIDC_ISSUER: "${SSO_URL:-}/realms/riwaq"
+      OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET}"
+      KEYCLOAK_BOOTSTRAP_ID: riwaq-bootstrap
+      KEYCLOAK_BOOTSTRAP_SECRET: "${KEYCLOAK_BOOTSTRAP_SECRET}"
+      KEYCLOAK_SERVICE_SECRET: "${KEYCLOAK_SERVICE_SECRET}"
+      SESSION_KEY: "${SESSION_KEY}"
+      # Each product's full address, from the addresses chosen at setup; Portal reads them from Admin's feed.
+      APP_ADDRESSES: "admin=${ADMIN_URL:-},sso=${SSO_URL:-},portal=${PORTAL_URL:-},drive=${DRIVE_URL:-}"
+      # Portal: its sign-in client (made by "admin provision" and the wizard), and the secret it reads the directory with.
+      PORTAL_URL: "${PORTAL_URL:-}"
+      PORTAL_INTERNAL_URL: http://portal:8080
+      # For Settings > Domains: the sign-in service's address and the certificate setting.
+      SSO_URL: "${SSO_URL:-}"
+      SITE_TLS: "${RIWAQ_TLS:-}"
+      PORTAL_OIDC_CLIENT_SECRET: "${PORTAL_OIDC_CLIENT_SECRET}"
+      # Drive, once the Agent has installed it (DRIVE_URL is set then): Admin registers it and makes its sign-in client.
+      DRIVE_URL: "${DRIVE_URL:-}"
+      DRIVE_INTERNAL_URL: http://drive:8080
+      # Drive's private listener, where Admin asks for the figures of its Drive pages. Never behind the proxy.
+      DRIVE_ADMIN_URL: http://drive:8090
+      DRIVE_OIDC_CLIENT_SECRET: "${DRIVE_OIDC_CLIENT_SECRET:-}"
+      FEED_SECRETS: "portal=${PORTAL_FEED_SECRET},drive=${DRIVE_FEED_SECRET:-}"
+      # owner/name of the GitHub repository that publishes Riwaq. Empty: Admin does not look for releases, and
+      # updates come from offline packages. Nothing about this installation is sent.
+      RELEASE_REPOSITORY: "${RIWAQ_RELEASE_REPOSITORY:-}"
+      LOGIN_THEME: riwaq
+      DEFAULT_LANG: "${DEFAULT_LANG:-en}"
+      AGENT_SOCKET: /run/riwaq/agent.sock
+      AGENT_TOKEN_FILE: /run/secrets/agent-token
+      TRUST_DIR: /etc/riwaq/trust
+      # Metrics for Prometheus only, on the metrics network, with the installation's token; and where Admin
+      # reads their history for its Health page.
+      METRICS_LISTEN: ":9100"
+      METRICS_TOKEN: "${METRICS_TOKEN:-}"
+      PROMETHEUS_URL: http://prometheus:9090
+    volumes:
+      - ./run:/run/riwaq
+      - ./secrets/agent-token:/run/secrets/agent-token:ro
+      - ./trust:/etc/riwaq/trust:ro
+    networks: [data, edge, metrics]
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+
+  # Riwaq Portal: the launcher. It has its own database, its own sign-in client and its own copy of the directory,
+  # which it reads from Admin's private listener; it never touches Admin's database.
+  portal:
+    <<: *service
+    image: "${RIWAQ_PORTAL_IMAGE:?the release names Portal's image}"
+    command: ["serve"]
+    environment:
+      PUBLIC_URL: "${PORTAL_URL:-}"
+      LISTEN: ":8080"
+      DATABASE_URL: "postgres://riwaq_portal_app:${PORTAL_DB_PASSWORD}@postgres:5432/riwaq_portal?sslmode=disable"
+      DATABASE_OWNER_URL: "postgres://riwaq_portal_owner:${PORTAL_DB_OWNER_PASSWORD}@postgres:5432/riwaq_portal?sslmode=disable"
+      VALKEY_ADDR: valkey:6379
+      VALKEY_PASSWORD: "${VALKEY_PASSWORD}"
+      KEYCLOAK_URL: "http://keycloak:8080${SSO_PATH:-}"
+      OIDC_ISSUER: "${SSO_URL:-}/realms/riwaq"
+      OIDC_CLIENT_SECRET: "${PORTAL_OIDC_CLIENT_SECRET}"
+      SESSION_KEY: "${PORTAL_SESSION_KEY}"
+      DIRECTORY_URL: http://admin:8090
+      DIRECTORY_SECRET: "${PORTAL_FEED_SECRET}"
+      # Readiness addresses of the products Portal lists, on the private network ("id=url,..."); set when one is installed.
+      APP_HEALTH: "${RIWAQ_APP_HEALTH:-}"
+      METRICS_LISTEN: ":9100"
+      METRICS_TOKEN: "${METRICS_TOKEN:-}"
+    networks: [data, edge, metrics]
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+      admin: { condition: service_healthy }
+
+  # Riwaq Drive, installed by the Agent from the Application Center or the setup wizard (profile "drive", listed in
+  # RIWAQ_APPS). Its own database, its own sign-in client, its copy of the directory from Admin's private listener,
+  # and the files in its own object storage, which only it can reach.
+  drive:
+    <<: *service
+    image: "${RIWAQ_DRIVE_IMAGE:-riwaq/drive:not-installed}"
+    profiles: [drive]
+    command: ["serve"]
+    environment:
+      PUBLIC_URL: "${DRIVE_URL:-}"
+      LISTEN: ":8080"
+      DATABASE_URL: "postgres://riwaq_drive_app:${DRIVE_DB_PASSWORD:-}@postgres:5432/riwaq_drive?sslmode=disable"
+      DATABASE_OWNER_URL: "postgres://riwaq_drive_owner:${DRIVE_DB_OWNER_PASSWORD:-}@postgres:5432/riwaq_drive?sslmode=disable"
+      VALKEY_ADDR: valkey:6379
+      VALKEY_PASSWORD: "${VALKEY_PASSWORD}"
+      KEYCLOAK_URL: "http://keycloak:8080${SSO_PATH:-}"
+      OIDC_ISSUER: "${SSO_URL:-}/realms/riwaq"
+      OIDC_CLIENT_SECRET: "${DRIVE_OIDC_CLIENT_SECRET:-}"
+      SESSION_KEY: "${DRIVE_SESSION_KEY:-}"
+      DIRECTORY_URL: http://admin:8090
+      DIRECTORY_SECRET: "${DRIVE_FEED_SECRET:-}"
+      # Admin's figures and nothing else, with the same secret; the proxy only knows :8080.
+      INTERNAL_LISTEN: ":8090"
+      STORAGE_ENDPOINT: http://rustfs:9000
+      STORAGE_ACCESS_KEY: "${STORAGE_ACCESS_KEY:-}"
+      STORAGE_SECRET_KEY: "${STORAGE_SECRET_KEY:-}"
+      PREVIEW_URL: http://drive-preview:8080
+      PREVIEW_TOKEN: "${DRIVE_PREVIEW_TOKEN:-}"
+      # The malware scanner, once the Agent has started it (Admin, Drive, Files). Empty: none runs.
+      SCAN_ADDR: "${RIWAQ_SCAN_ADDR:-}"
+      METRICS_LISTEN: ":9100"
+      METRICS_TOKEN: "${METRICS_TOKEN:-}"
+    networks: [data, edge, preview, scan, metrics]
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+      rustfs: { condition: service_healthy }
+      admin: { condition: service_healthy }
+
+  # Drive's object storage. Private: on the data network only, no published port, no console.
+  rustfs:
+    <<: *service
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    profiles: [drive]
+    environment:
+      RUSTFS_ACCESS_KEY: "${STORAGE_ACCESS_KEY:-}"
+      RUSTFS_SECRET_KEY: "${STORAGE_SECRET_KEY:-}"
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes:
+      - storage:/data
+    networks: [data]
+    stop_grace_period: 60s
+    # Answers before its S3 interface is ready; Drive waits for that itself.
+    healthcheck: { test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health"], interval: 5s, timeout: 3s, retries: 30, start_period: 10s }
+
+  # Drive's document converter (LibreOffice, headless) for previews of office documents. Only Drive reaches it, on a
+  # network with no way out; it holds no data and no secret but the token Drive uses with it. Read-only, without
+  # any capability, one conversion at a time under a time limit, in memory that is limited and wiped.
+  drive-preview:
+    <<: *service
+    image: "${RIWAQ_DRIVE_PREVIEW_IMAGE:-riwaq/drive-preview:not-installed}"
+    profiles: [drive]
+    environment:
+      PREVIEW_TOKEN: "${DRIVE_PREVIEW_TOKEN:-}"
+      TIMEOUT: 90s
+    networks: [preview]
+    read_only: true
+    tmpfs: ["/tmp:size=1g,mode=1777"]
+    cap_drop: [ALL]
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 512
+    stop_grace_period: 10s
+
+  # Prometheus: the metrics of Admin, Portal and Drive, and through Admin what the Agent measures, kept 90 days
+  # and at most 2 GB. On the metrics network only, with no published port and no way out; Admin reads it for its
+  # Health page. The scrape token is written to a private in-memory file at start, never to disk.
+  prometheus:
+    <<: *service
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        umask 077 && printf %s "$$METRICS_TOKEN" > /run/riwaq/metrics-token &&
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
+        --storage.tsdb.retention.time=90d --storage.tsdb.retention.size=2GB --web.listen-address=:9090
+    environment:
+      METRICS_TOKEN: "${METRICS_TOKEN:-}"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+    tmpfs: ["/run/riwaq:size=1m,mode=1777"]
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 1g
+    networks: [metrics]
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"], interval: 30s, timeout: 5s, retries: 3, start_period: 30s }
+
+  # The malware scanner (ClamAV), only while the organization requires scanning: the Agent starts it when Admin
+  # turns scanning on and removes it when it is turned off, so it uses nothing otherwise (profile "scanner").
+  # Only Drive reaches it, on the scan network; it fetches new signatures itself through scan-out, which has a way
+  # out but nothing else on it. No published port. Its signatures are kept in the clamav volume.
+  clamav:
+    <<: *service
+    image: clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
+    profiles: [scanner]
+    environment:
+      # Files up to 2,000 MB are checked; larger ones are reported as too large, never passed as clean.
+      CLAMD_CONF_StreamMaxLength: 2000M
+      CLAMD_CONF_MaxFileSize: 2000M
+      CLAMD_CONF_MaxScanSize: 2000M
+      CLAMD_CONF_AlertExceedsMax: "yes"
+      FRESHCLAM_CHECKS: "12"
+    volumes:
+      - clamav:/var/lib/clamav
+    networks: [scan, scan-out]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    mem_limit: 4g
+    stop_grace_period: 30s
+    healthcheck: { test: ["CMD-SHELL", "clamdcheck.sh"], interval: 30s, timeout: 10s, retries: 3, start_period: 6m }
+
+  # The setup wizard: Admin's image in its setup mode. Only while the installation is not set up (profile
+  # "setup"); afterwards it is removed and its routes answer 410 Gone.
+  setup:
+    <<: *service
+    image: "${RIWAQ_ADMIN_IMAGE:?the release names Admin's image}"
+    profiles: [setup]
+    command: ["wizard"]
+    environment:
+      <<: *database
+      LISTEN: ":8080"
+      TRUSTED_PROXIES: "${RIWAQ_EDGE_SUBNET}"
+      SETUP_CODE_HASH: "${SETUP_CODE_HASH:-}"
+      SESSION_KEY: "${SESSION_KEY}"
+      # The wizard sets up the sign-in service once the address is chosen; the path is added then.
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_BOOTSTRAP_ID: riwaq-bootstrap
+      KEYCLOAK_BOOTSTRAP_SECRET: "${KEYCLOAK_BOOTSTRAP_SECRET}"
+      KEYCLOAK_SERVICE_SECRET: "${KEYCLOAK_SERVICE_SECRET}"
+      OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET}"
+      PORTAL_OIDC_CLIENT_SECRET: "${PORTAL_OIDC_CLIENT_SECRET}"
+      PORTAL_INTERNAL_URL: http://portal:8080
+      ADMIN_INTERNAL_URL: http://admin:8080
+      SETUP_RUN: /run/riwaq
+      AGENT_SOCKET: /run/riwaq/agent.sock
+      AGENT_TOKEN_FILE: /run/secrets/agent-token
+      TRUST_DIR: /etc/riwaq/trust
+    volumes:
+      - ./run:/run/riwaq
+      - ./secrets/agent-token:/run/secrets/agent-token:ro
+      - ./trust:/etc/riwaq/trust:ro
+    networks: [data, edge]
+    depends_on: { postgres: { condition: service_healthy } }
+
+  # Holds the Docker socket, so it has no network at all: Admin reaches it through a Unix socket only.
+  # It sees and changes only this project's containers, and runs only a fixed list of operations.
+  agent:
+    <<: *service
+    image: "${RIWAQ_AGENT_IMAGE:?the release names the Agent's image}"
+    network_mode: none
+    environment:
+      AGENT_PROJECT: riwaq
+      AGENT_TOKEN_FILE: /run/secrets/agent-token
+      AGENT_SOCKET: /run/riwaq/agent.sock
+      AGENT_SOCKET_GROUP: "65532"
+      AGENT_STATE: /opt/riwaq/state/agent
+      AGENT_INSTALL_DIR: /opt/riwaq
+      HOST_DATA: /opt/riwaq
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /proc:/host/proc:ro
+      - ./run:/run/riwaq
+      - ./secrets/agent-token:/run/secrets/agent-token:ro
+      # The same path as on the server: Docker reads the paths in compose.yaml as the server's. rslave: a disk
+      # mounted later at /opt/riwaq/backups-second (the second backup copy) is seen without restarting the Agent.
+      - type: bind
+        source: /opt/riwaq
+        target: /opt/riwaq
+        # rprivate where / is not a shared mount: a disk mounted later is then seen after the Agent restarts.
+        bind: { propagation: "${RIWAQ_MOUNT_PROPAGATION:-rslave}" }
+
+  caddy:
+    <<: *service
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    command: ["caddy", "run", "--config", "/etc/caddy/${RIWAQ_CADDYFILE:-setup.caddy}", "--adapter", "caddyfile"]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      RIWAQ_TLS: "${RIWAQ_TLS:-internal}"
+      RIWAQ_SITE: "${RIWAQ_SITE:-}"
+      RIWAQ_ADMIN_HOST: "${RIWAQ_ADMIN_HOST:-}"
+      RIWAQ_SSO_HOST: "${RIWAQ_SSO_HOST:-}"
+      RIWAQ_PORTAL_HOST: "${RIWAQ_PORTAL_HOST:-}"
+      # Drive's own domain in the subdomain layout, once it is installed.
+      RIWAQ_DRIVE_HOST: "${RIWAQ_DRIVE_HOST:-}"
+      RIWAQ_APPS: "${RIWAQ_APPS:-}"
+      RIWAQ_SETUP_SITES: "${RIWAQ_SETUP_SITES:-}"
+      RIWAQ_DEFAULT_SNI: "${RIWAQ_DEFAULT_SNI:?the installer sets the default server name}"
+      RIWAQ_HOME: "${RIWAQ_HOME:-}"
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      # Written by the Agent during setup only (the handover of the server's own addresses).
+      - ./config/caddy:/etc/riwaq-caddy:ro
+      - ./certs:/certs:ro
+      - caddy:/data
+    networks: [edge]
+
+volumes:
+  database: { labels: { riwaq.installation: "riwaq" } }
+  caddy: { labels: { riwaq.installation: "riwaq" } }
+  # Drive's files. Kept when Drive is turned off or the installation is updated.
+  storage: { labels: { riwaq.installation: "riwaq" } }
+  # Prometheus's history.
+  prometheus: { labels: { riwaq.installation: "riwaq" } }
+  # The scanner's signatures, so that starting it again does not download them all.
+  clamav: { labels: { riwaq.installation: "riwaq" } }
+
+networks:
+  # The data network has no way out: the database and the session store are reachable from Riwaq only.
+  data:
+    internal: true
+    labels: { riwaq.installation: "riwaq" }
+  # Drive and its document converter only, with no way out.
+  preview:
+    internal: true
+    labels: { riwaq.installation: "riwaq" }
+  # Prometheus and the services it reads, with no way out.
+  metrics:
+    internal: true
+    labels: { riwaq.installation: "riwaq" }
+  # Drive and the malware scanner only, with no way out.
+  scan:
+    internal: true
+    labels: { riwaq.installation: "riwaq" }
+  # The scanner's way to its signature updates. Nothing else is on it.
+  scan-out:
+    labels: { riwaq.installation: "riwaq" }
+  edge:
+    labels: { riwaq.installation: "riwaq" }
+    ipam: { config: [{ subnet: "${RIWAQ_EDGE_SUBNET}" }] }

@@ -1,0 +1,36 @@
+{
+  "version": "0.1.0",
+  "channel": "stable",
+  "upgradeFrom": "0.1.0",
+  "restoresFrom": "0.1.0",
+  "recovery": "A failed update puts the previous version back. When the database had already changed, the backup taken before the update is restored.",
+  "notes": {
+    "en": [{ "title": "First release of Riwaq", "detail": "Riwaq Portal, Riwaq Admin, single sign-on, Riwaq Agent, updates and backup, and Riwaq Drive from the Application Center.", "kind": "feature" }],
+    "ar": [{ "title": "الإصدار الأول من رِواق", "detail": "بوابة رِواق ولوحة الإدارة والدخول الموحد ووكيل رِواق والتحديثات والنسخ الاحتياطي، ورِواق درايف من مركز التطبيقات.", "kind": "feature" }]
+  },
+  "requirements": { "cpus": 2, "memoryMB": 4096, "diskMB": 20480, "docker": "27.0", "downtime": "2-5", "duration": "5-15" },
+  "catalog": [
+    {
+      "id": "drive", "component": "drive", "core": false,
+      "name": { "en": "Riwaq Drive", "ar": "رِواق درايف" },
+      "summary": { "en": "Store, share and find every file in one place, on your own servers.", "ar": "احفظ ملفاتك وشاركها واعثر عليها في مكان واحد، على خوادمك أنت." },
+      "extra": ["drive-preview"],
+      "path": "/drive/", "services": ["drive", "rustfs", "drive-preview"], "database": "riwaq_drive"
+    }
+  ],
+  "files": {
+    "compose.yaml": "infrastructure/compose/compose.yaml",
+    "caddy/common.caddy": "infrastructure/caddy/common.caddy",
+    "caddy/setup.caddy": "infrastructure/caddy/setup.caddy",
+    "caddy/single-domain.caddy": "infrastructure/caddy/single-domain.caddy",
+    "caddy/subdomains.caddy": "infrastructure/caddy/subdomains.caddy",
+    "caddy/maintenance/index.html": "infrastructure/caddy/maintenance/index.html",
+    "postgres/init.sh": "infrastructure/postgres/init.sh",
+    "prometheus/prometheus.yml": "infrastructure/prometheus/prometheus.yml"
+  },
+  "migrations": {
+    "admin": { "database": "riwaq_admin", "dir": "apps/admin/backend/migrations" },
+    "portal": { "database": "riwaq_portal", "dir": "apps/portal/backend/migrations" },
+    "drive": { "database": "riwaq_drive", "dir": "apps/drive/backend/migrations" }
+  }
+}

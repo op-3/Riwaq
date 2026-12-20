@@ -1,0 +1,8 @@
+# Another project on the same server. The Agent must neither list nor touch it.
+services:
+  web:
+    labels: { riwaq.env: agent-test }
+    image: alpine:3.25.1
+    command: ["sleep", "3600"]
+    stop_grace_period: 1s
+    network_mode: none

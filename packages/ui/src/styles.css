@@ -1,0 +1,19 @@
+@import "tailwindcss";
+@import "../../assets/fonts/readex-pro.css";
+@import "../../design-tokens/theme.css";
+@source "./";
+
+@layer base {
+  dialog { color: inherit; max-width: none; max-height: none; }
+  dialog::backdrop { background: rgb(30 30 32 / 0.45); }
+  dialog[open] { animation: riwaq-fade 200ms ease-out; }
+  [popover] { color: inherit; margin: 0; inset: auto; }
+  input::placeholder, textarea::placeholder { color: var(--color-muted); opacity: 1; }
+}
+@keyframes riwaq-fade { from { opacity: 0; } }
+@keyframes riwaq-pulse { 50% { opacity: 0.5; } }
+@utility skeleton { background: var(--color-line); animation: riwaq-pulse 1.4s ease-in-out infinite; }
+/* Icons that point along the reading direction. */
+@utility flip-rtl { &:dir(rtl) { transform: scaleX(-1); } }
+/* 36px icon buttons get a 44px touch target without changing the drawing. */
+@utility touch-target { position: relative; &::after { content: ""; position: absolute; inset: -4px; } }

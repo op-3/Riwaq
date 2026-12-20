@@ -1,0 +1,25 @@
+# Riwaq's metrics. Prometheus reads each service's private metrics port on the metrics network, with the
+# installation's METRICS_TOKEN; nothing here is reachable from outside the installation. Only the services this
+# installation runs answer: a product that is not installed shows as down and is left out by Admin.
+# The Agent has no network at all; Admin exports what the Agent measures (server load, service states) with its
+# own metrics, read from the Agent's socket.
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: riwaq
+    authorization:
+      credentials_file: /run/riwaq/metrics-token
+    static_configs:
+      - targets: ["admin:9100"]
+        labels: { app: admin }
+      - targets: ["portal:9100"]
+        labels: { app: portal }
+      - targets: ["drive:9100"]
+        labels: { app: drive }
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels: { app: prometheus }

@@ -1,0 +1,45 @@
+# One address for everything: Portal at the root, Admin under /admin/, sign-in under /sso/, Drive under /drive/.
+#   RIWAQ_SITE  the address people type, for example workspace.example.om
+#   RIWAQ_APPS  the products installed from the Application Center, for example "drive"
+# The products share one browser origin here. Paths are not a security boundary between them: the layout with a
+# domain per product separates them.
+# RIWAQ_DEFAULT_SNI  the certificate for a visitor that names no server, as browsers do for an IP address:
+#                    the setup address while setup hands over, then the site itself.
+{
+	default_sni {$RIWAQ_DEFAULT_SNI}
+}
+
+import common.caddy
+
+{$RIWAQ_SITE} {
+	import riwaq_site
+	redir /admin /admin/ 308
+	handle_path /admin/* {
+		reverse_proxy admin:8080
+	}
+	import riwaq_sso /sso
+	# The rest of the sign-in service (its console, other realms, health, metrics) is not routed. Without this,
+	# Portal's page would answer those addresses.
+	@unrouted path /sso /sso/*
+	handle @unrouted {
+		respond 404
+	}
+	# Drive, once it is installed. Before that its addresses are Portal's, which says they don't exist.
+	@drive {
+		expression `",{$RIWAQ_APPS},".contains(",drive,")`
+		path /drive /drive/*
+	}
+	handle @drive {
+		redir /drive /drive/ 308
+		uri strip_prefix /drive
+		reverse_proxy drive:8080
+	}
+	# Portal is the front door, and answers every other address (its pages show their own "not found").
+	handle {
+		reverse_proxy portal:8080
+	}
+}
+
+# During setup the installation's own files add the server's own addresses, which still lead to the setup
+# wizard (written and removed by Riwaq Agent). Nothing is there afterwards.
+import /etc/riwaq-caddy/*.caddy

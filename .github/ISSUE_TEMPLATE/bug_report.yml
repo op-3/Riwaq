@@ -1,0 +1,60 @@
+name: Bug report
+description: Something in Riwaq does not work as it should.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time to report a problem. Security problems go through the
+        [private report](https://github.com/op-3/Riwaq/security/advisories/new), not here.
+        Please remove passwords, tokens, personal data and internal addresses from anything you paste.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Riwaq Admin
+        - Riwaq SSO (sign-in)
+        - Riwaq Portal
+        - Riwaq Drive
+        - Riwaq Agent, installer, updates or backup
+        - Development setup or tests
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Sign in to Admin as ...
+        2. Open ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Admin > Settings > About shows it; for a source checkout, the commit.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Server and browser
+      placeholder: Ubuntu 24.04, x86-64, Docker 29; Chrome 147; English or Arabic
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant lines from Monitoring > Logs or `docker logs`, with any secret removed.
+      render: text

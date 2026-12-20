@@ -1,0 +1,157 @@
+# Checks every change. Nothing here publishes anything and no secret is used, so it is safe for pull requests
+# from forks. Actions are pinned to a commit; the comment names the release that commit belongs to.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # The release workflow runs the same checks before it builds anything.
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: TypeScript
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Known vulnerabilities in JavaScript dependencies
+        run: npm audit --audit-level=high
+
+  go:
+    name: Go (${{ matrix.module }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [packages/go-common, apps/admin/backend, apps/portal/backend, apps/drive/backend, services/agent]
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+      - name: Formatting
+        run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - name: Linting (staticcheck; settings in staticcheck.conf)
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: Known vulnerabilities in Go dependencies
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      # The tests start real PostgreSQL, Valkey, Keycloak, OpenLDAP and Samba containers.
+      - run: go test ./... -count=1 -p 1 -timeout 50m
+
+  routing:
+    name: Admin image and both address layouts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chrome
+      # Builds the production image, starts it behind Caddy with Keycloak in production mode, once per layout.
+      - run: bash scripts/routing-test.sh
+      # The Agent image against the runner's own Docker, with a decoy project it must not touch.
+      - run: bash scripts/agent-test.sh
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: routing-test
+          path: |
+            test-results/routing-*
+            .dev/routing/*.log
+            .dev/agent-test/agent.log
+          retention-days: 7
+
+  # Secrets anywhere in the history, by gitleaks (pinned by digest). Findings are redacted in the log.
+  secrets:
+    name: Secret scanning
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: |
+          docker run --rm -v "$PWD:/src:ro" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /src --redact --no-banner --exit-code 1
+
+  # An API change that breaks a caller of the version this pull request goes into (oasdiff, pinned by digest).
+  # A deliberate break needs a new API version, not a quiet change.
+  api:
+    name: API compatibility
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch -q --depth=1 origin "$BASE"
+          mkdir -p base
+          for f in api/*.openapi.json; do
+            git cat-file -e "FETCH_HEAD:$f" 2>/dev/null || { echo "$f is new"; continue; }
+            git show "FETCH_HEAD:$f" >"base/$(basename "$f")"
+            docker run --rm -v "$PWD:/w:ro" -w /w \
+              tufin/oasdiff@sha256:3ce818ff5adf0dd4eee27260360a058f49b2815683beadb94900cfca0f40072e \
+              breaking "base/$(basename "$f")" "$f" --fail-on ERR
+          done
+
+  # Every image builds, and none carries a known vulnerability that has a fix (Trivy, pinned by digest).
+  # Accepted findings, each narrowed to one file and with an end date: .trivyignore.yaml.
+  containers:
+    name: Image ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [admin, agent, keycloak, portal, drive, drive-preview]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.image == 'keycloak'
+        with:
+          node-version: 26
+          cache: npm
+      - if: matrix.image == 'keycloak'
+        run: npm ci && node scripts/build-keycloak-theme.mjs
+      - run: docker build --pull -f "infrastructure/docker/${{ matrix.image }}.Dockerfile" -t "riwaq-${{ matrix.image }}:ci" .
+      - run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/.trivyignore.yaml:/ignore.yaml:ro" \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /ignore.yaml --exit-code 1 "riwaq-${{ matrix.image }}:ci"

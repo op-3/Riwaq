@@ -1,0 +1,29 @@
+# While the installation is not set up: only the setup wizard, at the server's own addresses, with a certificate
+# from Caddy's own authority (there is no domain yet). The installer prints that certificate's fingerprint.
+#   RIWAQ_SETUP_SITES  the server's addresses as Caddy site addresses, for example "https://203.0.113.5, https://10.0.0.5"
+#   RIWAQ_DEFAULT_SNI  the address whose certificate a browser gets when it names no server, as browsers do for
+#                      an IP address: the first of the setup addresses.
+{
+	admin off
+	default_sni {$RIWAQ_DEFAULT_SNI}
+}
+
+{$RIWAQ_SETUP_SITES} {
+	tls internal
+	header {
+		Strict-Transport-Security "max-age=300"
+		-Server
+	}
+	reverse_proxy setup:8080
+}
+
+http:// {
+	# The wizard's address check asks here through the domain being checked: its answer proves the name leads
+	# to this server. Everything else is refused.
+	handle /.well-known/riwaq-setup/* {
+		reverse_proxy setup:8080
+	}
+	handle {
+		respond "Riwaq setup runs on HTTPS." 400
+	}
+}

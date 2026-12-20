@@ -1,0 +1,7 @@
+{
+  "name": "@riwaq/i18n", "version": "0.0.0", "private": true, "type": "module",
+  "exports": { ".": "./src/index.tsx", "./format": "./src/format.ts" },
+  "scripts": { "test": "vitest run", "typecheck": "tsc --noEmit" },
+  "peerDependencies": { "react": "^19.3.1" },
+  "devDependencies": { "@types/react": "^19.3.0", "typescript": "^5.9.3", "vitest": "^5.1.2" }
+}
