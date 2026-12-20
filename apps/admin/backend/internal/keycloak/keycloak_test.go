@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
-	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -35,7 +34,7 @@ func TestRealKeycloak(t *testing.T) {
 	}
 
 	mux := http.NewServeMux()
-	app := httptest.NewServer(mux)
+	app := testkit.HostServer(t, mux) // Keycloak calls it back from its container
 	t.Cleanup(app.Close)
 	_, port, _ := strings.Cut(strings.TrimPrefix(app.URL, "http://"), ":")
 	cfg := Config{ServiceClientID: "riwaq-service", ServiceSecret: "svc-secret", DefaultLang: "en",

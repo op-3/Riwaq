@@ -152,7 +152,7 @@ func installedOn(t *testing.T, kcURL string) (context.Context, *keycloak.Client,
 	pool, kv := testdb.New(t), testkit.Valkey(t)
 
 	var h http.Handler
-	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	app := testkit.HostServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Caddy removes the prefix in the same way.
 		http.StripPrefix("/admin", h).ServeHTTP(w, r)
 	}))

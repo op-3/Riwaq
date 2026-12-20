@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -54,7 +55,7 @@ func TestTrust(t *testing.T) {
 	run := func(set string) Operation {
 		t.Helper()
 		n++
-		o, err := m.Start(ctx, "trust.update", map[string]string{"set": set}, "aaaaaaaa-aaaa-4aaa-8aaa-"+strings.Repeat("0", 11)+string(rune('0'+n)), who, "")
+		o, err := m.Start(ctx, "trust.update", map[string]string{"set": set}, fmt.Sprintf("aaaaaaaa-aaaa-4aaa-8aaa-%012x", n), who, "")
 		if err != nil {
 			t.Fatal(err)
 		}

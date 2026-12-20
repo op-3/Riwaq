@@ -41,7 +41,11 @@ function watchErrors(page: Page, expected = /status of 401/) {
 }
 
 async function signIn(page: Page, path: string) {
-  await page.goto(admin + path);
+  // Docker may still be changing the runner's networks when the first page opens: Chrome then reports the change once.
+  await page.goto(admin + path).catch((e: Error) => {
+    if (!e.message.includes("ERR_NETWORK_CHANGED")) throw e;
+    return page.goto(admin + path);
+  });
   await page.locator("#kc-page-title").waitFor();
   expect(page.url().startsWith(`${sso}/realms/riwaq/`), page.url()).toBe(true);
   await page.locator("#username").fill(owner.email);

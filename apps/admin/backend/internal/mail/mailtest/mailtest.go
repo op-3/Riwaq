@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"riwaq/common/testkit"
 )
 
 type Server struct {
@@ -17,7 +19,7 @@ type Server struct {
 
 // Start offers no encryption. With refuse set, it rejects every recipient.
 func Start(t testing.TB, refuse bool) *Server {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := net.Listen("tcp", testkit.HostAddr()) // Keycloak sends from a container
 	if err != nil {
 		t.Fatal(err)
 	}
