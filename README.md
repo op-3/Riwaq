@@ -20,10 +20,6 @@ infrastructure and data.
 Riwaq (رِواق) runs on one server that the organization owns, for one organization. Accounts, sign-in, apps and files
 stay on that server, and every screen works in Arabic and English from the same implementation.
 
-> [!NOTE]
-> **Riwaq 0.1.0 is the first release.** It has not been independently audited, and it has had little use outside
-> its developers' own testing. Read the [known limitations](#known-limitations), and keep backups before you rely on it.
-
 <p align="center">
   <img src=".github/assets/admin.png" alt="Riwaq Admin: the overview of an organization" width="100%">
 </p>
