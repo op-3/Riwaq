@@ -185,15 +185,20 @@ func (s *Service) Save(ctx context.Context, a *authz.Actor, in Input) (View, err
 	return out, err
 }
 
-// Send sends one message with the stored settings. The error carries a code that says at which step it failed.
+// Send sends one text message with the stored settings. The error carries a code that says at which step it failed.
 func (s *Service) Send(ctx context.Context, to, subject, body string) error {
+	return s.SendMessage(ctx, Message{To: to, Subject: subject, Text: body})
+}
+
+// SendMessage sends one message, with its HTML and calendar parts when it has them.
+func (s *Service) SendMessage(ctx context.Context, m Message) error {
 	c, password, found, err := s.load(ctx, s.q)
 	if err != nil {
 		return err
 	} else if !found {
 		return httpx.E(http.StatusConflict, "mail_not_set_up", "Set up the mail server first.")
 	}
-	return send(ctx, s.Trust.Pool(), c, password, to, subject, body)
+	return send(ctx, s.Trust.Pool(), c, password, m)
 }
 
 const (
@@ -207,7 +212,7 @@ func TestWith(ctx context.Context, roots *x509.CertPool, c Config, password, to 
 	if bad := c.problems(); len(bad) > 0 {
 		return httpx.Invalid(bad)
 	}
-	return send(ctx, roots, c, password, to, testSubject, testBody)
+	return send(ctx, roots, c, password, Message{To: to, Subject: testSubject, Text: testBody})
 }
 
 // Test sends a message to the administrator who asked, and to nobody else.
@@ -227,7 +232,7 @@ func (s *Service) Test(ctx context.Context, a *authz.Actor) error {
 	if err != nil {
 		return err
 	}
-	sendErr := send(ctx, s.Trust.Pool(), c, password, u.User.Email, testSubject, testBody)
+	sendErr := send(ctx, s.Trust.Pool(), c, password, Message{To: u.User.Email, Subject: testSubject, Text: testBody})
 	e := audit.Event{Action: "settings.mail_test", Type: "settings", ResourceID: Key, Resource: c.Host}
 	if sendErr != nil {
 		e.Outcome = "failed"

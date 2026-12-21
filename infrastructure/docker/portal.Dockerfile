@@ -21,6 +21,7 @@ COPY apps/portal/backend apps/portal/backend
 COPY apps/admin/backend/go.mod apps/admin/backend/go.mod
 COPY services/agent/go.mod services/agent/go.mod
 COPY apps/drive/backend/go.mod apps/drive/backend/go.mod
+COPY apps/meet/backend/go.mod apps/meet/backend/go.mod
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     cd apps/portal/backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /portal ./cmd/portal
 

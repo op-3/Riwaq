@@ -12,6 +12,45 @@ import (
 	"github.com/google/uuid"
 )
 
+const addAppDelivery = `-- name: AddAppDelivery :execrows
+INSERT INTO mail_deliveries (kind, to_user, to_address, lang, subject, body, app, ref, html, calendar)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+ON CONFLICT (app, ref) WHERE ref IS NOT NULL DO NOTHING
+`
+
+type AddAppDeliveryParams struct {
+	Kind      string     `json:"kind"`
+	ToUser    *uuid.UUID `json:"toUser"`
+	ToAddress string     `json:"toAddress"`
+	Lang      string     `json:"lang"`
+	Subject   string     `json:"subject"`
+	Body      string     `json:"body"`
+	App       string     `json:"app"`
+	Ref       *uuid.UUID `json:"ref"`
+	Html      string     `json:"html"`
+	Calendar  string     `json:"calendar"`
+}
+
+// A product's message; one it handed over before (the same ref) is not added again.
+func (q *Queries) AddAppDelivery(ctx context.Context, arg AddAppDeliveryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addAppDelivery,
+		arg.Kind,
+		arg.ToUser,
+		arg.ToAddress,
+		arg.Lang,
+		arg.Subject,
+		arg.Body,
+		arg.App,
+		arg.Ref,
+		arg.Html,
+		arg.Calendar,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const addDelivery = `-- name: AddDelivery :exec
 INSERT INTO mail_deliveries (notification_id, kind, to_user, to_address, lang, subject, body)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -38,6 +77,22 @@ func (q *Queries) AddDelivery(ctx context.Context, arg AddDeliveryParams) error 
 		arg.Body,
 	)
 	return err
+}
+
+const appDeliveriesSince = `-- name: AppDeliveriesSince :one
+SELECT count(*) FROM mail_deliveries WHERE app = $1 AND created_at > $2
+`
+
+type AppDeliveriesSinceParams struct {
+	App   string    `json:"app"`
+	Since time.Time `json:"since"`
+}
+
+func (q *Queries) AppDeliveriesSince(ctx context.Context, arg AppDeliveriesSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, appDeliveriesSince, arg.App, arg.Since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const countUnread = `-- name: CountUnread :one
@@ -87,7 +142,7 @@ func (q *Queries) DeliverySent(ctx context.Context, id uuid.UUID) error {
 }
 
 const dueDeliveries = `-- name: DueDeliveries :many
-SELECT id, notification_id, kind, to_user, to_address, lang, subject, body, state, attempts, run_after, last_error, created_at, sent_at FROM mail_deliveries WHERE state = 'waiting' AND run_after <= now() ORDER BY run_after, id LIMIT 20 FOR UPDATE SKIP LOCKED
+SELECT id, notification_id, kind, to_user, to_address, lang, subject, body, state, attempts, run_after, last_error, created_at, sent_at, app, ref, html, calendar FROM mail_deliveries WHERE state = 'waiting' AND run_after <= now() ORDER BY run_after, id LIMIT 20 FOR UPDATE SKIP LOCKED
 `
 
 func (q *Queries) DueDeliveries(ctx context.Context) ([]MailDelivery, error) {
@@ -114,6 +169,10 @@ func (q *Queries) DueDeliveries(ctx context.Context) ([]MailDelivery, error) {
 			&i.LastError,
 			&i.CreatedAt,
 			&i.SentAt,
+			&i.App,
+			&i.Ref,
+			&i.Html,
+			&i.Calendar,
 		); err != nil {
 			return nil, err
 		}

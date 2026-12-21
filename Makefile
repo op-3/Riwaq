@@ -1,6 +1,6 @@
 # Riwaq development commands. `make help` lists them.
 .DEFAULT_GOAL := help
-GO_MODULES := packages/go-common apps/admin/backend apps/portal/backend apps/drive/backend services/agent
+GO_MODULES := packages/go-common apps/admin/backend apps/portal/backend apps/drive/backend apps/meet/backend services/agent
 
 help: ## List the commands
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -17,6 +17,7 @@ dev-stop: ## Stop the development services. Data is kept
 generate: ## Regenerate database code, the icon sprite and the Keycloak theme
 	cd apps/admin/backend && sqlc generate
 	cd apps/drive/backend && sqlc generate
+	cd apps/meet/backend && sqlc generate
 	npm run icons
 	npm run keycloak-theme
 

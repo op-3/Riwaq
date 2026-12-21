@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [packages/go-common, apps/admin/backend, apps/portal/backend, apps/drive/backend, services/agent]
+        module: [packages/go-common, apps/admin/backend, apps/portal/backend, apps/drive/backend, apps/meet/backend, services/agent]
     defaults:
       run:
         working-directory: ${{ matrix.module }}
@@ -138,7 +138,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [admin, agent, keycloak, portal, drive, drive-preview]
+        image: [admin, agent, keycloak, portal, drive, drive-preview, meet]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

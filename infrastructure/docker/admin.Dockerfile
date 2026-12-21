@@ -25,6 +25,7 @@ COPY apps/admin/backend apps/admin/backend
 COPY services/agent/go.mod services/agent/go.mod
 COPY apps/portal/backend/go.mod apps/portal/backend/go.mod
 COPY apps/drive/backend/go.mod apps/drive/backend/go.mod
+COPY apps/meet/backend/go.mod apps/meet/backend/go.mod
 COPY services/agent/release services/agent/release
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     cd apps/admin/backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X riwaq/agent/release.Trusted=${RELEASE_KEYS}" -o /admin ./cmd/admin

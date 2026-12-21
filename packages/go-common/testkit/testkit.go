@@ -21,7 +21,17 @@ const (
 	ValkeyImage   = "valkey/valkey:9.2.2-alpine"
 	PostgresImage = "postgres:18.7-alpine"
 	RustFSImage   = "rustfs/rustfs:1.0.7"
+	LiveKitImage  = "livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c"
 )
+
+// LiveKit starts a media server that accepts the given key and secret, and returns its API address (http://…).
+// Only its API is reachable: media ports are not published, which the API tests do not need.
+func LiveKit(t testing.TB, key, secret string) string {
+	t.Helper()
+	conf := "port: 7880\nlog_level: warn\nrtc:\n  tcp_port: 7881\n  udp_port: 7882\n  use_external_ip: false\nkeys:\n  " + key + ": " + secret + "\n"
+	return "http://" + start(t, testcontainers.ContainerRequest{Image: LiveKitImage, ExposedPorts: []string{"7880/tcp"},
+		Env: map[string]string{"LIVEKIT_CONFIG": conf}, WaitingFor: wait.ForHTTP("/").WithPort("7880/tcp")}, "7880/tcp")
+}
 
 func start(t testing.TB, req testcontainers.ContainerRequest, port string) string {
 	t.Helper()

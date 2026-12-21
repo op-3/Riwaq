@@ -23,6 +23,15 @@ ORDER BY u.email;
 INSERT INTO mail_deliveries (notification_id, kind, to_user, to_address, lang, subject, body)
 VALUES (@notification_id, @kind, @to_user, @to_address, @lang, @subject, @body);
 
+-- name: AddAppDelivery :execrows
+-- A product's message; one it handed over before (the same ref) is not added again.
+INSERT INTO mail_deliveries (kind, to_user, to_address, lang, subject, body, app, ref, html, calendar)
+VALUES (@kind, @to_user, @to_address, @lang, @subject, @body, @app, @ref, @html, @calendar)
+ON CONFLICT (app, ref) WHERE ref IS NOT NULL DO NOTHING;
+
+-- name: AppDeliveriesSince :one
+SELECT count(*) FROM mail_deliveries WHERE app = @app AND created_at > @since;
+
 -- name: DueDeliveries :many
 SELECT * FROM mail_deliveries WHERE state = 'waiting' AND run_after <= now() ORDER BY run_after, id LIMIT 20 FOR UPDATE SKIP LOCKED;
 

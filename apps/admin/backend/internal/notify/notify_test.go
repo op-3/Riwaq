@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"riwaq/admin/internal/authz"
+	"riwaq/admin/internal/mail"
 	"riwaq/admin/internal/security"
 	"riwaq/admin/internal/testdb"
 	"riwaq/common/httpx"
@@ -20,11 +21,11 @@ type fakeMail struct {
 	sent []string
 }
 
-func (f *fakeMail) Send(_ context.Context, to, subject, body string) error {
+func (f *fakeMail) SendMessage(_ context.Context, m mail.Message) error {
 	if f.down {
 		return httpx.E(http.StatusBadGateway, "mail_unreachable", "The mail server can't be reached.")
 	}
-	f.sent = append(f.sent, to+" | "+subject+" | "+body)
+	f.sent = append(f.sent, m.To+" | "+m.Subject+" | "+m.Text)
 	return nil
 }
 

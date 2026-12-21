@@ -1,0 +1,5 @@
+# The harness server needs only Meet's backend, the shared Go package and the built harness page.
+*
+!packages/go-common
+!apps/meet/backend
+!tests/media/page/dist

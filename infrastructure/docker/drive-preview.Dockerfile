@@ -13,6 +13,7 @@ COPY apps/drive/backend apps/drive/backend
 COPY apps/admin/backend/go.mod apps/admin/backend/go.mod
 COPY apps/portal/backend/go.mod apps/portal/backend/go.mod
 COPY services/agent/go.mod services/agent/go.mod
+COPY apps/meet/backend/go.mod apps/meet/backend/go.mod
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     cd apps/drive/backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /preview ./cmd/preview
 

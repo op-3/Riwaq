@@ -1,0 +1,111 @@
+package media
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// fakeLiveKit answers ListRooms while it is up, and hangs (as a stopped server's address does) while it is not.
+type fakeLiveKit struct {
+	up atomic.Bool
+}
+
+func (f *fakeLiveKit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/twirp/livekit.RoomService/ListRooms" || r.Header.Get("Authorization") == "" {
+		http.Error(w, "no", http.StatusUnauthorized)
+		return
+	}
+	if !f.up.Load() {
+		// Longer than a check waits, but bounded: the test server's Close waits for its handlers.
+		select {
+		case <-r.Context().Done():
+		case <-time.After(checkWithin + time.Second):
+		}
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"rooms":[{"name":"m1","num_participants":3}]}`))
+}
+
+func TestPlacement(t *testing.T) {
+	a, b := &fakeLiveKit{}, &fakeLiveKit{}
+	a.up.Store(true)
+	b.up.Store(true)
+	sa, sb := httptest.NewServer(a), httptest.NewServer(b)
+	defer sa.Close()
+	defer sb.Close()
+	var mu sync.Mutex
+	var moved []string
+	p := NewPlacement()
+	p.Moved = func(rooms []string) { mu.Lock(); moved = append(moved, rooms...); mu.Unlock() }
+	p.Set([]NodeConfig{
+		{Server: Server{ID: "a", URL: "wss://a", API: sa.URL, Key: key, Secret: secret}, Name: "A", Priority: 1, MaxPeople: 50, State: Active},
+		{Server: Server{ID: "b", URL: "wss://b", API: sb.URL, Key: key, Secret: secret}, Name: "B", Priority: 2, MaxPeople: 50, State: Active},
+		{Server: Server{ID: "c", URL: "wss://c", API: sb.URL, Key: key, Secret: secret}, Name: "C", Priority: 0, MaxPeople: 0, State: Active},
+	})
+	ctx := context.Background()
+	if p.Available() {
+		t.Fatal("servers never checked are not used")
+	}
+	p.check(ctx)
+	n, ok := p.Assign("m1")
+	if !ok || n.ID != "a" {
+		t.Fatalf("the lowest priority with a measured capacity first (c has none): %+v %v", n, ok)
+	}
+	// A stopped server: noticed within two short checks, not the API's full timeout.
+	a.up.Store(false)
+	start := time.Now()
+	p.check(ctx)
+	if len(moved) != 0 {
+		t.Fatal("one failed check does not move meetings")
+	}
+	p.check(ctx)
+	if took := time.Since(start); took > 2*checkWithin+time.Second {
+		t.Fatalf("two checks took %v", took)
+	}
+	mu.Lock()
+	if len(moved) != 1 || moved[0] != "m1" {
+		t.Fatalf("moved: %v", moved)
+	}
+	moved = nil
+	mu.Unlock()
+	if n, _ := p.Assign("m1"); n.ID != "b" {
+		t.Fatalf("the meeting goes to the server that answers: %+v", n)
+	}
+	// People lose b: checked at once, and moved when it does not answer.
+	b.up.Store(false)
+	p.Suspect("m1")
+	deadline := time.Now().Add(3*checkWithin + 2*time.Second)
+	for {
+		mu.Lock()
+		done := len(moved) == 1
+		mu.Unlock()
+		if done {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a suspected server that does not answer was not taken out of use")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if p.Available() {
+		t.Fatal("no server answers")
+	}
+	// A server that answers when suspected stays.
+	a.up.Store(true)
+	p.check(ctx)
+	p.Assign("m2")
+	moved = nil
+	p.Suspect("m2")
+	time.Sleep(checkWithin + 500*time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(moved) != 0 || !p.Available() {
+		t.Fatalf("a server that answers was taken out: %v", moved)
+	}
+}

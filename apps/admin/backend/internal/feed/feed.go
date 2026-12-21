@@ -281,6 +281,25 @@ func (s *Service) Handler() http.Handler {
 		httpx.JSON(w, http.StatusOK, map[string]int{"accepted": len(in.Events), "new": n})
 		return nil
 	}))
+	r.Post("/internal/v1/mail", httpx.Handler(func(w http.ResponseWriter, r *http.Request) error {
+		secret, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !found {
+			return errNotAllowed
+		}
+		app, err := s.Reader(r.Context(), secret)
+		if err != nil {
+			return err
+		}
+		var in AppMail
+		if err := httpx.Decode(w, r, &in); err != nil {
+			return err
+		}
+		if err := s.QueueMail(r.Context(), app, in); err != nil {
+			return err
+		}
+		httpx.JSON(w, http.StatusOK, map[string]bool{"queued": true})
+		return nil
+	}))
 	return r
 }
 

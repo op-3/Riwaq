@@ -286,6 +286,10 @@ type MailDelivery struct {
 	LastError      string     `json:"lastError"`
 	CreatedAt      time.Time  `json:"createdAt"`
 	SentAt         *time.Time `json:"sentAt"`
+	App            string     `json:"app"`
+	Ref            *uuid.UUID `json:"ref"`
+	Html           string     `json:"html"`
+	Calendar       string     `json:"calendar"`
 }
 
 type MirroredGroup struct {

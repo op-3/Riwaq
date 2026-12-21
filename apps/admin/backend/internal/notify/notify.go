@@ -18,6 +18,7 @@ import (
 	"riwaq/admin/internal/audit"
 	"riwaq/admin/internal/authz"
 	"riwaq/admin/internal/db"
+	"riwaq/admin/internal/mail"
 	"riwaq/common/httpx"
 )
 
@@ -39,7 +40,7 @@ type Settings struct {
 }
 
 type mailer interface {
-	Send(ctx context.Context, to, subject, body string) error
+	SendMessage(ctx context.Context, m mail.Message) error
 }
 
 type Service struct {
@@ -192,7 +193,7 @@ func (s *Service) Deliver(ctx context.Context) (n int, err error) {
 		}
 		n = len(due)
 		for _, d := range due {
-			failure := s.mail.Send(ctx, d.ToAddress, d.Subject, d.Body)
+			failure := s.mail.SendMessage(ctx, mail.Message{To: d.ToAddress, Subject: d.Subject, Text: d.Body, HTML: d.Html, Calendar: d.Calendar})
 			if failure == nil {
 				err = q.DeliverySent(ctx, d.ID)
 			} else {

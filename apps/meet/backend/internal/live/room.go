@@ -1,0 +1,727 @@
+package live
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"log/slog"
+	"slices"
+	"time"
+)
+
+type Role string
+
+const (
+	RoleHost   Role = "host"
+	RoleCohost Role = "cohost"
+	RoleMember Role = "member"
+	RoleGuest  Role = "guest"
+)
+
+// Identity is who a connection is, decided by the server when it issued the ticket.
+type Identity struct {
+	User    string // Riwaq ID; empty for a guest
+	GuestID string // a guest's pass ID
+	Name    string
+	Role    Role
+	Guest   bool
+}
+
+// key is the same for every connection of one person.
+func (w Identity) key() string {
+	if w.User != "" {
+		return w.User
+	}
+	return "guest:" + w.GuestID
+}
+
+// Runs is whether the person runs the meeting: its organizer or a co-host.
+func (w Identity) Runs() bool { return w.Role == RoleHost || w.Role == RoleCohost }
+
+// Events tells the rest of Meet what happened in a room, from the room's goroutine: it must not block for long.
+type Events interface {
+	Joined(p *Peer)              // someone came into the meeting (not the waiting room); a resumed connection is not new
+	Left(p *Peer, reason string) // someone is out of the meeting for good
+	Locked(on bool)              // a host locked or unlocked the meeting
+	Cohosts(users []string)      // the people made co-host during the meeting
+	Ended(by string, why string) // the meeting ended for everyone: a host's ID or "", and why
+}
+
+// Node is a media server a meeting is placed on.
+type Node struct {
+	ID  string
+	URL string // what the page connects to (wss://…)
+}
+
+// Media places meetings on media servers and issues their tokens.
+type Media interface {
+	// Assign returns the media server for the room, choosing one when there is none yet. It must not block for
+	// long: it decides from what it already knows about the servers.
+	Assign(room string) (Node, bool)
+	// Available reports whether Assign would find a server now.
+	Available() bool
+	// Token lets one participant into the room on that server, with only the rights given.
+	Token(node Node, room string, p Grant) (string, error)
+	// Release tells the placement that the room has ended.
+	Release(room string)
+	// Suspect asks for the room's server to be checked now, because its people lost it. The placement decides;
+	// a server that does not answer is taken out of use and its meetings moved (Moved).
+	Suspect(room string)
+}
+
+// Grant is what a participant may do on the media server.
+type Grant struct {
+	Identity string
+	Name     string
+	Publish  []string // camera, microphone, screen_share, screen_share_audio; empty: receive only
+	Hidden   bool
+}
+
+// Relay issues credentials for the STUN and TURN servers, for one participant.
+type Relay interface {
+	ICE(identity string) []ICEServer
+}
+
+type Config struct {
+	ID      string // the room's name on the media server: random, never the meeting code
+	Meeting string
+	Chosen  string // the meeting's mode setting: auto or a mode
+	E2EE    bool
+	Policy  MediaPolicy
+	Host    HostPolicy
+	Media   Media
+	Relay   Relay
+	// Grace is how long a lost connection keeps its place before the others are told the person left.
+	Grace time.Duration
+	// Closed is called once, from the room's goroutine, when the last person has gone.
+	Closed func()
+	// The meeting's limits and rules: 0 means none.
+	MaxPeople        int
+	MaxDuration      time.Duration
+	StartWithoutHost bool
+	Events           Events
+	Now              func() time.Time
+	Log              *slog.Logger
+}
+
+type Peer struct {
+	ID     string
+	Who    Identity
+	resume string
+	out    chan []byte
+	kick   chan string // tells the connection to close, with the reason
+	caps   Caps
+	media  MediaState
+	report *Report
+	poor   int // reports in a row in which this host could not keep up
+	hand   int64
+	joined time.Time
+	away   time.Time
+	broken map[string]bool
+	// waiting is why someone is not in the meeting yet: room (the waiting room) or host (no host has come).
+	waiting string
+	// lostServer is the epoch in which this person's page lost the media server.
+	lostServer int
+}
+
+// Waiting reports whether the person is in the waiting room rather than the meeting.
+func (p *Peer) Waiting() bool { return p.waiting != "" }
+
+func (p *Peer) view() PeerView {
+	v := PeerView{ID: p.ID, User: p.Who.User, Name: p.Who.Name, Role: p.Who.Role, Guest: p.Who.Guest, Media: p.media,
+		Hand: p.hand, Joined: p.joined.UnixMilli(), Away: !p.away.IsZero()}
+	if p.report != nil {
+		v.Quality, v.Cause = p.report.Quality, p.report.Cause
+	}
+	return v
+}
+
+// Out is a connection's side of a join: what to send, and the reason when the room closes it.
+type Out struct {
+	Peer *Peer
+	Send <-chan []byte
+	Kick <-chan string
+	// Refused says why the room did not let the person in: locked, full, removed, ended.
+	Refused string
+}
+
+type event struct {
+	join   *joinReq
+	gone   *Peer
+	conn   <-chan []byte
+	msg    *In
+	from   *Peer
+	expire *Peer
+	ask    func(*Room)
+}
+
+type joinReq struct {
+	who    Identity
+	caps   Caps
+	resume string
+	wait   bool // the meeting's waiting room applies to this person
+	reply  chan Out
+}
+
+// Room is one live meeting. All of its state belongs to one goroutine, so changes are seen in one order by all.
+type Room struct {
+	cfg    Config
+	events chan event
+	peers  map[string]*Peer
+	order  []string // join order
+	mode   ModeView
+	needs  Needs
+	node   *Node
+	told   string // the media server the last epoch named
+	broken bool
+	// hostSince is when the current host device was given the meeting: its first reports, while everyone's
+	// connections to it are being made, don't count against it.
+	hostSince time.Time
+	done      chan struct{}
+	// The waiting room, people taken out of the meeting, and the meeting's own state.
+	lobby      map[string]*Peer
+	lobbyOrder []string
+	removed    map[string]bool
+	locked     bool
+	used       bool
+	suspected  int // the epoch in which the server was reported lost
+	startedAt  time.Time
+	warned     bool
+	ended      bool
+}
+
+func NewRoom(cfg Config) *Room {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.Grace == 0 {
+		cfg.Grace = 30 * time.Second
+	}
+	if cfg.Log == nil {
+		cfg.Log = slog.Default()
+	}
+	r := &Room{cfg: cfg, events: make(chan event, 256), peers: map[string]*Peer{}, done: make(chan struct{}),
+		lobby: map[string]*Peer{}, removed: map[string]bool{}}
+	go r.run()
+	return r
+}
+
+// Join adds a connection. With a resume code from an earlier welcome, the same participant comes back. wait puts
+// someone the waiting room applies to in it; the room itself decides about hosts, the lock and the limits.
+func (r *Room) Join(ctx context.Context, who Identity, caps Caps, resume string, wait bool) (Out, bool) {
+	req := &joinReq{who: who, caps: caps, resume: resume, wait: wait, reply: make(chan Out, 1)}
+	select {
+	case r.events <- event{join: req}:
+	case <-r.done:
+		return Out{}, false
+	case <-ctx.Done():
+		return Out{}, false
+	}
+	select {
+	case o := <-req.reply:
+		return o, o.Peer != nil
+	case <-ctx.Done():
+		return Out{}, false
+	}
+}
+
+// Receive hands the room a message from a participant's page.
+func (r *Room) Receive(p *Peer, m *In) {
+	select {
+	case r.events <- event{msg: m, from: p}:
+	case <-r.done:
+	}
+}
+
+// Lost tells the room that a participant's connection ended. A connection that a newer one already replaced
+// changes nothing.
+func (r *Room) Lost(o Out) {
+	select {
+	case r.events <- event{gone: o.Peer, conn: o.Send}:
+	case <-r.done:
+	}
+}
+
+// Do runs f in the room's goroutine: how the rest of Meet reads or changes a live meeting.
+func (r *Room) Do(f func(*Room)) bool {
+	ran := make(chan struct{})
+	select {
+	case r.events <- event{ask: func(r *Room) { f(r); close(ran) }}:
+	case <-r.done:
+		return false
+	}
+	select {
+	case <-ran:
+		return true
+	case <-r.done:
+		return false
+	}
+}
+
+func (r *Room) Done() <-chan struct{} { return r.done }
+
+// ID is the room's name on the media server.
+func (r *Room) ID() string { return r.cfg.ID }
+
+func (r *Room) run() {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case e := <-r.events:
+			switch {
+			case e.join != nil:
+				r.join(e.join)
+			case e.msg != nil:
+				if r.peers[e.from.ID] == e.from {
+					r.handle(e.from, e.msg)
+				} else if r.lobby[e.from.ID] == e.from {
+					r.handleWaiting(e.from, e.msg)
+				}
+			case e.gone != nil:
+				r.lost(e.gone, e.conn)
+			case e.ask != nil:
+				e.ask(r)
+			}
+		case <-tick.C:
+			r.expire()
+		}
+		if len(r.peers) == 0 && len(r.lobby) == 0 && r.used {
+			r.close()
+			return
+		}
+	}
+}
+
+func (r *Room) started() bool { return r.mode.Epoch > 0 }
+
+func (r *Room) close() {
+	if r.node != nil {
+		r.cfg.Media.Release(r.cfg.ID)
+	}
+	close(r.done)
+	if r.cfg.Closed != nil {
+		r.cfg.Closed()
+	}
+}
+
+func token() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func (r *Room) join(q *joinReq) {
+	now := r.cfg.Now()
+	r.used = true
+	if q.resume != "" {
+		if p := r.resumeWaiting(q); p != nil {
+			return
+		}
+		for _, p := range r.peers {
+			if p.resume == q.resume && p.Who.key() == q.who.key() {
+				// The page came back: same participant, new connection. The old one is told to close.
+				select {
+				case p.kick <- "replaced":
+				default:
+				}
+				p.out, p.kick = make(chan []byte, 512), make(chan string, 1)
+				p.away = time.Time{}
+				p.caps = q.caps
+				q.reply <- Out{Peer: p, Send: p.out, Kick: p.kick}
+				r.welcome(p)
+				r.broadcast(p.ID, out{T: "peer", Peer: ptr(p.view())})
+				return
+			}
+		}
+	}
+	if why := r.refuse(q); why != "" {
+		q.reply <- Out{Refused: why}
+		return
+	}
+	p := &Peer{ID: token()[:12], Who: q.who, resume: token(), out: make(chan []byte, 512), kick: make(chan string, 1),
+		caps: q.caps, joined: now, broken: map[string]bool{}}
+	if wait := r.waitFor(q); wait != "" {
+		r.toLobby(p, wait, q.reply)
+		return
+	}
+	q.reply <- Out{Peer: p, Send: p.out, Kick: p.kick}
+	r.admit(p)
+}
+
+// admit brings someone into the meeting: from the door, or from the waiting room.
+func (r *Room) admit(p *Peer) {
+	p.waiting = ""
+	p.joined = r.cfg.Now()
+	if r.startedAt.IsZero() {
+		r.startedAt = p.joined
+	}
+	r.peers[p.ID] = p
+	r.order = append(r.order, p.ID)
+	r.broadcast(p.ID, out{T: "join", Peer: ptr(p.view())})
+	if !r.reconsider("join") {
+		// The mode did not change: only the newcomer needs to be told how to connect.
+		r.welcome(p)
+	}
+	if r.cfg.Events != nil {
+		r.cfg.Events.Joined(p)
+	}
+	if p.Who.Runs() {
+		r.hostArrived(p)
+	}
+}
+
+// welcome tells one participant everything: who they are, who else is here and how to connect.
+func (r *Room) welcome(p *Peer) {
+	peers := make([]PeerView, 0, len(r.peers))
+	for _, id := range r.order {
+		if o := r.peers[id]; o != p {
+			peers = append(peers, o.view())
+		}
+	}
+	me := p.view()
+	r.send(p, out{T: "welcome", Self: &me, Resume: p.resume, Peers: peers, Mode: ptr(r.modeFor(p)),
+		ICE: r.cfg.Relay.ICE(p.ID)})
+}
+
+func (r *Room) lost(p *Peer, conn <-chan []byte) {
+	if r.lobby[p.ID] == p && (<-chan []byte)(p.out) == conn {
+		r.leaveLobby(p, "left") // nobody waits for someone who is waiting
+		return
+	}
+	if r.peers[p.ID] != p || !p.away.IsZero() || (<-chan []byte)(p.out) != conn {
+		return
+	}
+	p.away = r.cfg.Now()
+	r.broadcast(p.ID, out{T: "peer", Peer: ptr(p.view())})
+	if r.mode.Mode == Hosted && r.mode.Host == p.ID {
+		// Nobody can wait for a host that is gone: everyone else lost their media with it.
+		r.remove(p, "host_left")
+	}
+}
+
+func (r *Room) expire() {
+	now := r.cfg.Now()
+	r.timeLimit(now)
+	for _, id := range slices.Clone(r.order) {
+		if p := r.peers[id]; p != nil && !p.away.IsZero() && now.Sub(p.away) >= r.cfg.Grace {
+			r.remove(p, "left")
+		}
+	}
+}
+
+// Remove takes a participant out of the meeting (left, removed by a host, the meeting ended).
+func (r *Room) remove(p *Peer, reason string) {
+	if r.peers[p.ID] != p {
+		return
+	}
+	delete(r.peers, p.ID)
+	r.order = slices.DeleteFunc(r.order, func(id string) bool { return id == p.ID })
+	for _, o := range r.peers {
+		delete(o.broken, p.ID)
+	}
+	select {
+	case p.kick <- reason:
+	default:
+	}
+	r.broadcast("", out{T: "leave", ID: p.ID, Reason: reason})
+	if r.cfg.Events != nil {
+		r.cfg.Events.Left(p, reason)
+	}
+	if len(r.peers) > 0 {
+		r.reconsider(reason)
+	}
+}
+
+func (r *Room) guests() bool {
+	for _, p := range r.peers {
+		if p.Who.Guest {
+			return true
+		}
+	}
+	return false
+}
+
+// bestHost is the participant best able to carry the meeting now, or "".
+func (r *Room) bestHost() string {
+	n, best, score := len(r.peers), "", 0.0
+	for _, id := range r.order {
+		p := r.peers[id]
+		if !p.away.IsZero() || p.poor >= 3 || p.struggling() {
+			continue
+		}
+		if s := hostScore(r.cfg.Host, p.caps, n); s > score {
+			best, score = id, s
+		}
+	}
+	return best
+}
+
+// reconsider decides the mode again and, when it changes, tells everyone. It reports whether it told them.
+func (r *Room) reconsider(why string) bool {
+	var ready bool
+	if r.node != nil {
+		ready = true
+	} else if slices.Contains(r.cfg.Policy.Allowed, Server) {
+		ready = r.cfg.Media.Available()
+	}
+	host := r.bestHost()
+	if r.mode.Mode == Hosted {
+		if p := r.peers[r.mode.Host]; p != nil && p.away.IsZero() && (p.poor < 3 || host == "" && !ready) {
+			// A working host is not replaced because someone better joined. A struggling one is kept when nobody
+			// can do better and there is no server to move to: moving the meeting to another struggling device
+			// costs everyone a reconnection and helps no one (measured: five people on one overloaded computer
+			// moved host three times in five seconds).
+			host = r.mode.Host
+		}
+	}
+	d := Decide(r.cfg.Policy, r.cfg.Chosen, Situation{People: len(r.peers), Guests: r.guests(), Current: r.mode.Mode,
+		ServerReady: ready, HostReady: host != "", DirectBroke: r.broken}, r.needs)
+	next := ModeView{Epoch: r.mode.Epoch, Mode: d.Mode, Reason: d.Reason, E2EE: r.cfg.E2EE}
+	if d.Mode == Hosted {
+		next.Host, next.StreamKbps = host, r.cfg.Host.StreamKbps
+		if host != r.mode.Host || r.mode.Mode != Hosted {
+			r.hostSince = r.cfg.Now()
+			if h := r.peers[host]; h != nil {
+				h.poor = 0
+			}
+		}
+	}
+	if d.Mode == Server && r.node == nil {
+		node, ok := r.cfg.Media.Assign(r.cfg.ID)
+		if !ok {
+			next = ModeView{Epoch: r.mode.Epoch, Reason: "server_unavailable", E2EE: r.cfg.E2EE}
+		} else {
+			r.node = &node
+		}
+	}
+	server := ""
+	if next.Mode == Server && r.node != nil {
+		server = r.node.ID
+	}
+	if r.started() && next.Mode == r.mode.Mode && next.Host == r.mode.Host && server == r.told {
+		// Only the reason changed (for instance more people, same mode): no one reconnects.
+		r.mode.Reason = next.Reason
+		return false
+	}
+	next.Epoch++
+	r.mode, r.told = next, server
+	r.cfg.Log.Info("meeting mode", "room", r.cfg.ID, "mode", next.Mode, "reason", next.Reason, "why", why, "people", len(r.peers), "epoch", next.Epoch)
+	for _, p := range r.peers {
+		r.welcome(p)
+	}
+	return true
+}
+
+// modeFor adds what only this participant may see: their own token for the media server.
+func (r *Room) modeFor(p *Peer) ModeView {
+	v := r.mode
+	if v.Mode == Server && r.node != nil {
+		g := Grant{Identity: p.ID, Name: p.Who.Name, Publish: []string{"camera", "microphone", "screen_share", "screen_share_audio"}}
+		t, err := r.cfg.Media.Token(*r.node, r.cfg.ID, g)
+		if err != nil {
+			r.cfg.Log.Error("media server token", "error", err)
+			return ModeView{Epoch: v.Epoch, Reason: "server_unavailable"}
+		}
+		v.URL, v.Token = r.node.URL, t
+	}
+	return v
+}
+
+func (r *Room) handle(p *Peer, m *In) {
+	switch m.T {
+	case "signal":
+		r.signal(p, m)
+	case "caps":
+		if m.Caps != nil {
+			p.caps = *m.Caps
+			if r.mode.Mode == "" || r.mode.Reason == "no_mode_possible" || r.mode.Reason == "no_host_device" {
+				r.reconsider("caps")
+			}
+		}
+	case "stats":
+		r.stats(p, m.Stats)
+	case "broken":
+		// Only legs to people who are still here count, and only in direct mode.
+		if r.mode.Mode != Direct || m.Epoch != r.mode.Epoch {
+			return
+		}
+		for _, id := range m.Broken {
+			if _, ok := r.peers[id]; ok && id != p.ID {
+				p.broken[id] = true
+				r.broken = true
+			}
+		}
+		if r.broken {
+			r.reconsider("direct_unreachable")
+		}
+	case "media":
+		if m.Media != nil {
+			p.media = *m.Media
+			r.broadcast(p.ID, out{T: "peer", Peer: ptr(p.view())})
+		}
+	case "server_down":
+		r.serverDown(p, m.Epoch)
+	case "leave":
+		r.remove(p, "left")
+	case "ping":
+		r.send(p, out{T: "pong"})
+	default:
+		if !r.moderate(p, m) {
+			r.collaborate(p, m)
+		}
+	}
+}
+
+// signal passes a WebRTC message to one other participant, only where the mode has them connected: anyone in
+// direct mode, the host and one other in host mode, nobody in server mode. The data is not read.
+func (r *Room) signal(p *Peer, m *In) {
+	to := r.peers[m.To]
+	if to == nil || to == p || m.Epoch != r.mode.Epoch || len(m.Data) > 64<<10 {
+		return
+	}
+	switch r.mode.Mode {
+	case Direct:
+	case Hosted:
+		if p.ID != r.mode.Host && to.ID != r.mode.Host {
+			return
+		}
+	default:
+		return
+	}
+	r.send(to, out{T: "signal", From: p.ID, Epoch: m.Epoch, Data: m.Data})
+}
+
+func (r *Room) stats(p *Peer, s *Report) {
+	if s == nil {
+		return
+	}
+	before := ""
+	if p.report != nil {
+		before = p.report.Quality + p.report.Cause
+	}
+	p.report = s
+	if s.Quality+s.Cause != before {
+		r.broadcast(p.ID, out{T: "peer", Peer: ptr(p.view())})
+	}
+	if r.mode.Mode == Hosted && r.mode.Host == p.ID && r.cfg.Now().Sub(r.hostSince) >= HostSettle {
+		// A host that can't keep up (its processor limits what it sends, or its own network is poor) is replaced
+		// after three reports in a row; one bad moment is not enough.
+		if p.struggling() {
+			p.poor++
+		} else {
+			p.poor = 0
+		}
+		if p.poor >= 3 {
+			r.reconsider("host_struggles") // nothing changes while nobody can do better
+		}
+	}
+}
+
+// HostSettle is how long a newly chosen host device has before its reports count against it.
+const HostSettle = 10 * time.Second
+
+// struggling is whether the participant's last report says its own device or network could not keep up: not when
+// the trouble is someone else's (cause "remote").
+func (p *Peer) struggling() bool {
+	s := p.report
+	return s != nil && (s.CPU == "cpu" || (s.Quality == "poor" || s.Quality == "lost") && s.Cause != "remote")
+}
+
+// serverDown counts the people whose page lost the media server in the current mode. Two of them (or everyone, in a
+// meeting of one) are enough to have the server checked at once, rather than at its next regular check; one page
+// with a bad network is not.
+func (r *Room) serverDown(p *Peer, epoch int) {
+	if r.mode.Mode != Server || epoch != r.mode.Epoch || r.node == nil || r.suspected == epoch {
+		return
+	}
+	p.lostServer = epoch
+	n := 0
+	for _, q := range r.peers {
+		if q.lostServer == epoch {
+			n++
+		}
+	}
+	if n >= min(2, len(r.peers)) {
+		r.suspected = epoch
+		r.cfg.Log.Warn("people lost the media server; checking it", "room", r.cfg.ID, "server", r.node.ID, "people", n)
+		r.cfg.Media.Suspect(r.cfg.ID)
+	}
+}
+
+// ServerLost moves the meeting off a media server that stopped answering or was taken out of service. Its people
+// reconnect to another server when there is one; that is a pause, not a seamless move.
+func (r *Room) ServerLost() {
+	r.node = nil
+	r.reconsider("server_lost")
+}
+
+// SetNeeds changes what the meeting uses (recording, captions, supervision), which may move it to the server.
+func (r *Room) SetNeeds(n Needs) Decision {
+	r.needs = n
+	r.reconsider("needs")
+	return Decision{r.mode.Mode, r.mode.Reason}
+}
+
+// Mode is the room's current mode.
+func (r *Room) Mode() ModeView { return r.mode }
+
+// Peers lists the participants in join order.
+func (r *Room) Peers() []*Peer {
+	out := make([]*Peer, 0, len(r.order))
+	for _, id := range r.order {
+		out = append(out, r.peers[id])
+	}
+	return out
+}
+
+// Report is the participant's last quality report, or nil.
+func (p *Peer) Report() *Report { return p.report }
+
+type out struct {
+	T      string          `json:"t"`
+	Self   *PeerView       `json:"self,omitempty"`
+	Resume string          `json:"resume,omitempty"`
+	Peers  []PeerView      `json:"peers,omitempty"`
+	Peer   *PeerView       `json:"peer,omitempty"`
+	Mode   *ModeView       `json:"mode,omitempty"`
+	ICE    []ICEServer     `json:"ice,omitempty"`
+	ID     string          `json:"id,omitempty"`
+	From   string          `json:"from,omitempty"`
+	Epoch  int             `json:"epoch,omitempty"`
+	Data   json.RawMessage `json:"data,omitempty"`
+	Reason string          `json:"reason,omitempty"`
+	Extra  any             `json:"x,omitempty"`
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// send queues a message for one participant. A page that does not read its messages is cut off rather than
+// allowed to hold the room's memory.
+func (r *Room) send(p *Peer, v any) {
+	if !p.away.IsZero() {
+		return
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		r.cfg.Log.Error("encoding a message", "error", err)
+		return
+	}
+	select {
+	case p.out <- b:
+	default:
+		select {
+		case p.kick <- "too_slow":
+		default:
+		}
+	}
+}
+
+func (r *Room) broadcast(except string, v any) {
+	for _, id := range r.order {
+		if id != except {
+			r.send(r.peers[id], v)
+		}
+	}
+}
