@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -185,7 +186,13 @@ type conn struct {
 
 func (w *world) join(user, code string) *conn {
 	w.t.Helper()
-	a := w.send(user, "POST", "/api/v1/join/"+code+"/ticket", nil)
+	return w.joinAt(user, code, "")
+}
+
+// joinAt opens a live connection with a ticket asked for with this query (a breakout room).
+func (w *world) joinAt(user, code, query string) *conn {
+	w.t.Helper()
+	a := w.send(user, "POST", "/api/v1/join/"+code+"/ticket"+query, nil)
 	if a.status != 200 {
 		w.t.Fatalf("ticket for %q: %d %s", user, a.status, a.body)
 	}
@@ -207,6 +214,22 @@ func (c *conn) write(v any) {
 	b, _ := json.Marshal(v)
 	if err := c.c.Write(context.Background(), websocket.MessageText, b); err != nil {
 		c.t.Fatal(err)
+	}
+}
+
+// closed waits for the server to close the connection, and says why.
+func (c *conn) closed() string {
+	c.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for {
+		if _, _, err := c.c.Read(ctx); err != nil {
+			var ce websocket.CloseError
+			if errors.As(err, &ce) {
+				return ce.Reason
+			}
+			c.t.Fatalf("not closed: %v", err)
+		}
 	}
 }
 
@@ -319,10 +342,44 @@ func TestMeetingsAndJoining(t *testing.T) {
 		waiting, _ = host.next("lobby")["x"].([]any)
 	}
 	host.write(map[string]any{"t": "admit", "id": waiting[0].(map[string]any)["id"]})
-	guest.next("welcome")
+	guestID := guest.next("welcome")["self"].(map[string]any)["id"]
 	if a := w.send(noura, "GET", "/api/v1/meetings/"+id, nil); a.json()["live"] == nil {
 		t.Fatalf("the meeting is not shown as running: %s", a.body)
 	}
+	// Chat: everyone in the meeting sees it; it is kept with the session.
+	guest.write(map[string]any{"t": "chat", "text": "Hello from outside"})
+	if c := host.next("chat")["x"].(map[string]any); c["text"] != "Hello from outside" || c["name"] != "Partner Person" {
+		t.Fatalf("chat: %v", c)
+	}
+	guest.next("chat")
+
+	// Breakout rooms: the guest goes to the room the host put them in and comes back, still the same visit.
+	if a := w.send("", "POST", "/api/v1/join/"+code+"/ticket?breakout=1", nil); a.status != 409 {
+		t.Fatalf("a breakout room before any is open: %d %s", a.status, a.body)
+	}
+	if a := w.send("", "POST", "/api/v1/join/"+code+"/ticket?breakout=x", nil); a.status != 422 {
+		t.Fatalf("a breakout room that isn't a number: %d", a.status)
+	}
+	host.write(map[string]any{"t": "breakout_open", "breakout": map[string]any{"minutes": 10, "rooms": []any{map[string]any{"people": []any{guestID}}, map[string]any{}}}})
+	if x := guest.next("breakout")["x"].(map[string]any); x["room"] != float64(1) || x["go"] != true {
+		t.Fatalf("the guest's room: %v", x)
+	}
+	if a := w.send("", "POST", "/api/v1/join/"+code+"/ticket?breakout=2", nil); a.status != 409 {
+		t.Fatalf("someone else's breakout room: %d %s", a.status, a.body)
+	}
+	inRoom := w.joinAt("", code, "?breakout=1")
+	inRoom.next("welcome")
+	guest.write(map[string]any{"t": "move", "value": "1"})
+	if why := guest.closed(); why != "moved" {
+		t.Fatalf("the guest's main connection: %q", why)
+	}
+	host.write(map[string]any{"t": "breakout_close"})
+	if why := inRoom.closed(); why != "breakout_closed" {
+		t.Fatalf("the breakout room: %q", why)
+	}
+	// Back in the main room without waiting to be admitted again.
+	guest = w.join("", code)
+	guest.next("welcome")
 	guest.write(map[string]any{"t": "leave"})
 	host.write(map[string]any{"t": "end"})
 
@@ -346,6 +403,17 @@ func TestMeetingsAndJoining(t *testing.T) {
 	}
 	if a := w.send(salma, "GET", "/api/v1/sessions/"+session, nil); a.status != 404 {
 		t.Fatalf("someone who wasn't there read the attendance: %d", a.status)
+	}
+	var said []any
+	for time.Now().Before(deadline) && len(said) == 0 {
+		said, _ = w.send(noura, "GET", "/api/v1/sessions/"+session+"/chat", nil).json()["items"].([]any)
+		time.Sleep(100 * time.Millisecond)
+	}
+	if len(said) != 1 || said[0].(map[string]any)["text"] != "Hello from outside" || said[0].(map[string]any)["guest"] != true {
+		t.Fatalf("chat kept with the session: %v", said)
+	}
+	if a := w.send(salma, "GET", "/api/v1/sessions/"+session+"/chat", nil); a.status != 404 {
+		t.Fatalf("someone who wasn't there read the chat: %d", a.status)
 	}
 	// Cancelled: nobody can come in any more.
 	if a := w.send(noura, "DELETE", "/api/v1/meetings/"+id+"?notify=false", nil); a.status != 204 {

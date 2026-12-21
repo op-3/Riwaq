@@ -197,6 +197,7 @@ export type IconName =
   | "upload"
   | "user"
   | "user-check"
+  | "user-cog"
   | "user-plus"
   | "user-round"
   | "user-round-check"

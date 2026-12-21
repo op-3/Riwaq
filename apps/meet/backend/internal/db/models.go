@@ -32,6 +32,16 @@ type AuditOutbox struct {
 	Data      []byte     `json:"data"`
 }
 
+type ChatMessage struct {
+	ID        uuid.UUID  `json:"id"`
+	SessionID uuid.UUID  `json:"sessionId"`
+	UserID    *uuid.UUID `json:"userId"`
+	GuestID   *uuid.UUID `json:"guestId"`
+	Name      string     `json:"name"`
+	Text      string     `json:"text"`
+	SentAt    time.Time  `json:"sentAt"`
+}
+
 type DirectoryCopy struct {
 	Entity string `json:"entity"`
 	ID     string `json:"id"`

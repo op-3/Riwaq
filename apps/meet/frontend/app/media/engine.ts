@@ -113,12 +113,22 @@ export class Engine {
     this.stop("left");
   }
 
-  private stop(reason: string, status: Status = "ended") {
+  /** Leaves the meeting's room for a breakout room, keeping one's place in it: the page has joined that room already. */
+  moveTo(room: number) {
+    this.stop("moved", "ended", { t: "move", value: String(room) });
+  }
+
+  /** Leaves a breakout room for the meeting's main room: still in the meeting. */
+  back() {
+    this.stop("moved", "ended", { t: "back" });
+  }
+
+  private stop(reason: string, status: Status = "ended", last?: object) {
     clearInterval(this.statsTimer);
     if (typeof window !== "undefined") window.removeEventListener("online", this.online);
     this.transport?.close();
     this.transport = undefined;
-    this.signal.close();
+    this.signal.close(last);
     this.set({ status, reason, tracks: {}, speaking: {} });
   }
 
@@ -155,6 +165,8 @@ export class Engine {
         this.set({ self: m.self, peers: m.peers ?? [], status: this.state.status === "switching" ? "switching" : "joined" });
         if (m.mode) this.applyMode(m.mode);
         this.signal.send({ t: "media", media: this.mediaState() });
+        // The page also needs the welcome: it carries the meeting's shared state (rules, chat, polls).
+        this.o.onMessage?.(m);
         return;
       case "waiting":
         // Held in the waiting room: no media until a host lets this person in, then a welcome comes.

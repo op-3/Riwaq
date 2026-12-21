@@ -18,7 +18,7 @@ export interface SignalOptions {
 
 // The reasons the server gives when it closes for good; no reconnecting after these.
 const final = new Set(["left", "removed", "ended", "replaced", "meeting_ended", "host_left_for_good", "denied", "locked", "full",
-  "ended_by_host", "ended_by_admin", "time_limit"]);
+  "ended_by_host", "ended_by_admin", "time_limit", "moved", "breakout_closed"]);
 
 // The heartbeat: a ping every BEAT; a socket silent for SILENT is replaced.
 const BEAT = 2000;
@@ -51,12 +51,13 @@ export class Signal {
     else if (this.queue.length < 50) this.queue.push(s);
   }
 
-  close() {
+  /** Closes for good. `last` is the final message: leaving, or moving to a breakout room (which keeps one's place). */
+  close(last: object = { t: "leave" }) {
     this.closed = true;
     clearInterval(this.beat);
     this.setState("closed");
     try {
-      this.ws?.send(JSON.stringify({ t: "leave" }));
+      this.ws?.send(JSON.stringify(last));
     } catch {
       /* already closing */
     }

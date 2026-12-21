@@ -12,6 +12,32 @@ import (
 	"github.com/google/uuid"
 )
 
+const addChat = `-- name: AddChat :exec
+INSERT INTO chat_messages (session_id, user_id, guest_id, name, text, sent_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+`
+
+type AddChatParams struct {
+	SessionID uuid.UUID  `json:"sessionId"`
+	UserID    *uuid.UUID `json:"userId"`
+	GuestID   *uuid.UUID `json:"guestId"`
+	Name      string     `json:"name"`
+	Text      string     `json:"text"`
+	SentAt    time.Time  `json:"sentAt"`
+}
+
+func (q *Queries) AddChat(ctx context.Context, arg AddChatParams) error {
+	_, err := q.db.Exec(ctx, addChat,
+		arg.SessionID,
+		arg.UserID,
+		arg.GuestID,
+		arg.Name,
+		arg.Text,
+		arg.SentAt,
+	)
+	return err
+}
+
 const addInvitee = `-- name: AddInvitee :one
 INSERT INTO invitees (meeting_id, user_id, email, role) VALUES ($1, $2, $3, $4) RETURNING id, meeting_id, user_id, email, role, response, created_at
 `
@@ -970,6 +996,38 @@ func (q *Queries) ScheduledFor(ctx context.Context, arg ScheduledForParams) ([]M
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Version,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sessionChat = `-- name: SessionChat :many
+SELECT id, session_id, user_id, guest_id, name, text, sent_at FROM chat_messages WHERE session_id = $1 ORDER BY sent_at, id
+`
+
+func (q *Queries) SessionChat(ctx context.Context, sessionID uuid.UUID) ([]ChatMessage, error) {
+	rows, err := q.db.Query(ctx, sessionChat, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ChatMessage{}
+	for rows.Next() {
+		var i ChatMessage
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.UserID,
+			&i.GuestID,
+			&i.Name,
+			&i.Text,
+			&i.SentAt,
 		); err != nil {
 			return nil, err
 		}

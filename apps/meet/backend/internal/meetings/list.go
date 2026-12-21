@@ -255,6 +255,34 @@ func (s *Service) SessionAttendance(ctx context.Context, userID, sessionID uuid.
 	return p, out, nil
 }
 
+// ChatLine is one chat message kept from a session.
+type ChatLine struct {
+	Name string    `json:"name"`
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
+	Mine bool      `json:"mine"`
+	// Guest: said by a guest from outside the organization.
+	Guest bool `json:"guest"`
+}
+
+// SessionChat is what was said in a session, for the people who may see its attendance: those who were in it and
+// those who ran the meeting.
+func (s *Service) SessionChat(ctx context.Context, userID, sessionID uuid.UUID) ([]ChatLine, error) {
+	if _, _, err := s.SessionAttendance(ctx, userID, sessionID); err != nil {
+		return nil, err
+	}
+	rows, err := s.q().SessionChat(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ChatLine, 0, len(rows))
+	for _, c := range rows {
+		out = append(out, ChatLine{Name: c.Name, Text: c.Text, At: c.SentAt, Mine: c.UserID != nil && *c.UserID == userID,
+			Guest: c.UserID == nil})
+	}
+	return out, nil
+}
+
 // Preferences are the person's saved Meet settings, or nil.
 func (s *Service) Preferences(ctx context.Context, userID uuid.UUID) ([]byte, error) {
 	b, err := s.q().GetPreferences(ctx, userID)

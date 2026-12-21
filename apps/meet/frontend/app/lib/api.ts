@@ -72,6 +72,8 @@ export type Past = {
 
 export type Attended = { name: string; userId?: string; role: string; guest: boolean; joined: string; left: string | null; seconds: number };
 
+export type SessionChatLine = { name: string; text: string; at: string; mine: boolean; guest: boolean };
+
 export type InviteIn = { userId?: string; email?: string; role?: "member" | "cohost" };
 
 export type MeetingInput = {

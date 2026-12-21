@@ -1,2 +1,17 @@
 @import "@riwaq/ui/styles.css";
 @source "./";
+
+/* A reaction rises and fades; without motion it only fades. */
+@keyframes rise {
+  0% { opacity: 0; transform: translateY(8px); }
+  10% { opacity: 1; transform: translateY(0); }
+  80% { opacity: 1; transform: translateY(-40px); }
+  100% { opacity: 0; transform: translateY(-56px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes rise {
+    0% { opacity: 0; }
+    10%, 80% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+}

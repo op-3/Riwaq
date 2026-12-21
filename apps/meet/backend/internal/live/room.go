@@ -41,11 +41,12 @@ func (w Identity) Runs() bool { return w.Role == RoleHost || w.Role == RoleCohos
 
 // Events tells the rest of Meet what happened in a room, from the room's goroutine: it must not block for long.
 type Events interface {
-	Joined(p *Peer)              // someone came into the meeting (not the waiting room); a resumed connection is not new
-	Left(p *Peer, reason string) // someone is out of the meeting for good
-	Locked(on bool)              // a host locked or unlocked the meeting
-	Cohosts(users []string)      // the people made co-host during the meeting
-	Ended(by string, why string) // the meeting ended for everyone: a host's ID or "", and why
+	Joined(p *Peer)                          // someone came into the meeting (not the waiting room); a resumed connection is not new
+	Left(p *Peer, reason string)             // someone is out of the meeting for good
+	Locked(on bool)                          // a host locked or unlocked the meeting
+	Cohosts(users []string)                  // the people made co-host (or given the host's role) during the meeting
+	Said(p *Peer, text string, at time.Time) // a chat message, kept with the meeting for the people who were in it
+	Ended(by string, why string)             // the meeting ended for everyone: a host's ID or "", and why
 }
 
 // Node is a media server a meeting is placed on.
@@ -86,17 +87,29 @@ type Relay interface {
 type Config struct {
 	ID      string // the room's name on the media server: random, never the meeting code
 	Meeting string
-	Chosen  string // the meeting's mode setting: auto or a mode
-	E2EE    bool
-	Policy  MediaPolicy
-	Host    HostPolicy
-	Media   Media
-	Relay   Relay
+	// Organizer is the meeting's organizer's Riwaq ID.
+	Organizer string
+	Chosen    string // the meeting's mode setting: auto or a mode
+	E2EE      bool
+	Policy    MediaPolicy
+	Host      HostPolicy
+	Media     Media
+	Relay     Relay
 	// Grace is how long a lost connection keeps its place before the others are told the person left.
 	Grace time.Duration
 	// Closed is called once, from the room's goroutine, when the last person has gone.
 	Closed func()
 	// The meeting's limits and rules: 0 means none.
+	// Child is the number of a breakout room, made by the meeting's own room; 0 for the meeting's own room.
+	Child int
+	// A breakout room's: Help tells the meeting's hosts that someone in it asks for one of them; Breakouts is the
+	// rooms as they were when it was made.
+	Help      func()
+	Breakouts *out
+	// Gone tells the meeting's room that someone in a breakout room left the meeting or was removed from it.
+	Gone func(who Identity, reason string)
+	// Rules are what everyone may do when the meeting starts (the meeting's settings).
+	Rules            Rules
 	MaxPeople        int
 	MaxDuration      time.Duration
 	StartWithoutHost bool
@@ -116,6 +129,12 @@ type Peer struct {
 	report *Report
 	poor   int // reports in a row in which this host could not keep up
 	hand   int64
+	// mayUnmute: a host asked this person to turn their microphone on while the rules keep microphones off.
+	mayUnmute bool
+	reacted   time.Time
+	// back: this connection is someone returning from a breakout room, was.
+	back   bool
+	was    int
 	joined time.Time
 	away   time.Time
 	broken map[string]bool
@@ -189,6 +208,14 @@ type Room struct {
 	startedAt  time.Time
 	warned     bool
 	ended      bool
+	// What the people share: rules, chat and polls (collaboration.go).
+	rules   Rules
+	chat    []ChatView
+	chatSeq int
+	polls   []*poll
+	pollSeq int
+	bo      *breakouts
+	boView  *out // a breakout room's: the meeting's rooms as they are now
 }
 
 func NewRoom(cfg Config) *Room {
@@ -201,8 +228,11 @@ func NewRoom(cfg Config) *Room {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
+	if !cfg.Rules.valid() {
+		cfg.Rules = DefaultRules()
+	}
 	r := &Room{cfg: cfg, events: make(chan event, 256), peers: map[string]*Peer{}, done: make(chan struct{}),
-		lobby: map[string]*Peer{}, removed: map[string]bool{}}
+		lobby: map[string]*Peer{}, removed: map[string]bool{}, rules: cfg.Rules, boView: cfg.Breakouts}
 	go r.run()
 	return r
 }
@@ -287,7 +317,8 @@ func (r *Room) run() {
 		case <-tick.C:
 			r.expire()
 		}
-		if len(r.peers) == 0 && len(r.lobby) == 0 && r.used {
+		// A meeting whose people are all in breakout rooms is still on.
+		if len(r.peers) == 0 && len(r.lobby) == 0 && r.used && r.awayCount() == 0 {
 			r.close()
 			return
 		}
@@ -336,13 +367,15 @@ func (r *Room) join(q *joinReq) {
 			}
 		}
 	}
-	if why := r.refuse(q); why != "" {
+	// Someone coming back from a breakout room was let in already: no lock, limit or waiting room again.
+	back, was := r.back(q.who)
+	if why := r.refuse(q); why != "" && !back {
 		q.reply <- Out{Refused: why}
 		return
 	}
 	p := &Peer{ID: token()[:12], Who: q.who, resume: token(), out: make(chan []byte, 512), kick: make(chan string, 1),
-		caps: q.caps, joined: now, broken: map[string]bool{}}
-	if wait := r.waitFor(q); wait != "" {
+		caps: q.caps, joined: now, broken: map[string]bool{}, back: back, was: was}
+	if wait := r.waitFor(q); wait != "" && !back {
 		r.toLobby(p, wait, q.reply)
 		return
 	}
@@ -364,11 +397,16 @@ func (r *Room) admit(p *Peer) {
 		// The mode did not change: only the newcomer needs to be told how to connect.
 		r.welcome(p)
 	}
-	if r.cfg.Events != nil {
+	// Back from a breakout room: still the same visit to the meeting.
+	if r.cfg.Events != nil && !p.back {
 		r.cfg.Events.Joined(p)
 	}
 	if p.Who.Runs() {
 		r.hostArrived(p)
+	}
+	r.arrived(p)
+	if r.boView != nil {
+		r.send(p, *r.boView)
 	}
 }
 
@@ -382,7 +420,7 @@ func (r *Room) welcome(p *Peer) {
 	}
 	me := p.view()
 	r.send(p, out{T: "welcome", Self: &me, Resume: p.resume, Peers: peers, Mode: ptr(r.modeFor(p)),
-		ICE: r.cfg.Relay.ICE(p.ID)})
+		ICE: r.cfg.Relay.ICE(p.ID), Extra: r.state(p)})
 }
 
 func (r *Room) lost(p *Peer, conn <-chan []byte) {
@@ -404,6 +442,7 @@ func (r *Room) lost(p *Peer, conn <-chan []byte) {
 func (r *Room) expire() {
 	now := r.cfg.Now()
 	r.timeLimit(now)
+	r.breakoutTick(now)
 	for _, id := range slices.Clone(r.order) {
 		if p := r.peers[id]; p != nil && !p.away.IsZero() && now.Sub(p.away) >= r.cfg.Grace {
 			r.remove(p, "left")
@@ -417,7 +456,7 @@ func (r *Room) remove(p *Peer, reason string) {
 		return
 	}
 	delete(r.peers, p.ID)
-	r.order = slices.DeleteFunc(r.order, func(id string) bool { return id == p.ID })
+	r.order = r.without(p.ID)
 	for _, o := range r.peers {
 		delete(o.broken, p.ID)
 	}
@@ -426,6 +465,9 @@ func (r *Room) remove(p *Peer, reason string) {
 	default:
 	}
 	r.broadcast("", out{T: "leave", ID: p.ID, Reason: reason})
+	if r.cfg.Gone != nil && (reason == "left" || reason == "removed") {
+		r.cfg.Gone(p.Who, reason)
+	}
 	if r.cfg.Events != nil {
 		r.cfg.Events.Left(p, reason)
 	}
@@ -558,17 +600,21 @@ func (r *Room) handle(p *Peer, m *In) {
 		}
 	case "media":
 		if m.Media != nil {
-			p.media = *m.Media
+			p.media = r.mediaAllowed(p, *m.Media)
 			r.broadcast(p.ID, out{T: "peer", Peer: ptr(p.view())})
 		}
 	case "server_down":
 		r.serverDown(p, m.Epoch)
 	case "leave":
 		r.remove(p, "left")
+	case "back":
+		// From a breakout room to the meeting's main room: still in the meeting.
+		r.remove(p, "back")
 	case "ping":
 		r.send(p, out{T: "pong"})
 	default:
-		if !r.moderate(p, m) {
+		// An unknown message changes nothing.
+		if !r.moderate(p, m) && !r.breakout(p, m) {
 			r.collaborate(p, m)
 		}
 	}
@@ -696,6 +742,11 @@ type out struct {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// without is the join order less one participant.
+func (r *Room) without(id string) []string {
+	return slices.DeleteFunc(r.order, func(o string) bool { return o == id })
+}
 
 // send queues a message for one participant. A page that does not read its messages is cut off rather than
 // allowed to hold the room's memory.

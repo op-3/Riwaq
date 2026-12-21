@@ -166,3 +166,10 @@ SELECT * FROM audit_outbox ORDER BY at, id LIMIT 200;
 
 -- name: AuditSent :exec
 DELETE FROM audit_outbox WHERE id = ANY(@ids::uuid[]);
+
+-- name: AddChat :exec
+INSERT INTO chat_messages (session_id, user_id, guest_id, name, text, sent_at)
+VALUES (@session_id, @user_id, @guest_id, @name, @text, @sent_at);
+
+-- name: SessionChat :many
+SELECT * FROM chat_messages WHERE session_id = @session_id ORDER BY sent_at, id;

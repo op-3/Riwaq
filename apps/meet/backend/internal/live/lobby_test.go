@@ -16,6 +16,7 @@ type seen struct {
 }
 
 type recorder struct {
+	said   []string
 	mu     sync.Mutex
 	joined []string
 	left   []string
@@ -32,6 +33,11 @@ func (e *recorder) Joined(p *Peer) {
 func (e *recorder) Left(p *Peer, r string) {
 	e.mu.Lock()
 	e.left = append(e.left, p.Who.Name+":"+r)
+	e.mu.Unlock()
+}
+func (e *recorder) Said(p *Peer, text string, _ time.Time) {
+	e.mu.Lock()
+	e.said = append(e.said, p.Who.Name+":"+text)
 	e.mu.Unlock()
 }
 func (e *recorder) Locked(on bool)     { e.mu.Lock(); e.locked = append(e.locked, on); e.mu.Unlock() }
@@ -139,7 +145,7 @@ func TestWaitingForTheHost(t *testing.T) {
 }
 
 func TestLockRemoveRoleEnd(t *testing.T) {
-	r, ev := room(t, Config{StartWithoutHost: true, MaxPeople: 4})
+	r, ev := room(t, Config{StartWithoutHost: true, MaxPeople: 4, Organizer: "h"})
 	h, _ := enter(t, r, host("h"), false)
 	h.next("welcome")
 	m, _ := enter(t, r, user("m"), false)

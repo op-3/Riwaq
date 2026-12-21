@@ -50,12 +50,18 @@ type member struct {
 	t   *testing.T
 	out Out
 	got []map[string]any
+	// wait is how long next waits; 3 s when not set.
+	wait time.Duration
 }
 
 // next waits for the next message of type typ, skipping others.
 func (m *member) next(typ string) map[string]any {
 	m.t.Helper()
-	deadline := time.After(3 * time.Second)
+	wait := m.wait
+	if wait == 0 {
+		wait = 3 * time.Second
+	}
+	deadline := time.After(wait)
 	for {
 		select {
 		case b := <-m.out.Send:
@@ -214,7 +220,9 @@ func TestAwayTooLongLeaves(t *testing.T) {
 	b.next("welcome")
 	r.Lost(b.out)
 	a.next("peer")
-	l := a.next("leave") // after the 2 s grace
+	// After the 2 s grace, at the room's next 1 s tick: up to 3 s, and more on a busy machine.
+	a.wait = 6 * time.Second
+	l := a.next("leave")
 	if l["id"] != b.out.Peer.ID {
 		t.Fatalf("leave %v", l)
 	}

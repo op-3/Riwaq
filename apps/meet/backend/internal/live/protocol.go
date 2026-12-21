@@ -10,16 +10,21 @@ type In struct {
 	Epoch int             `json:"epoch,omitempty"`
 	Data  json.RawMessage `json:"data,omitempty"`
 	// caps, stats, media
-	Caps   *Caps        `json:"caps,omitempty"`
-	Stats  *Report      `json:"stats,omitempty"`
-	Media  *MediaState  `json:"media,omitempty"`
-	Broken []string     `json:"broken,omitempty"` // direct: the participants this one could not reach at all
-	Text   string       `json:"text,omitempty"`
-	ID     string       `json:"id,omitempty"`
-	Value  string       `json:"value,omitempty"`
-	On     *bool        `json:"on,omitempty"`
-	Poll   *PollDraft   `json:"poll,omitempty"`
-	Rooms  []BreakoutIn `json:"rooms,omitempty"`
+	Caps   *Caps       `json:"caps,omitempty"`
+	Stats  *Report     `json:"stats,omitempty"`
+	Media  *MediaState `json:"media,omitempty"`
+	Broken []string    `json:"broken,omitempty"` // direct: the participants this one could not reach at all
+	Text   string      `json:"text,omitempty"`
+	ID     string      `json:"id,omitempty"`
+	Value  string      `json:"value,omitempty"`
+	On     *bool       `json:"on,omitempty"`
+	Poll   *PollDraft  `json:"poll,omitempty"` // poll_new
+	PollID int         `json:"pollId,omitempty"`
+	// vote: the options chosen, by index
+	Choices  []int         `json:"choices,omitempty"`
+	Rules    *Rules        `json:"rules,omitempty"`
+	Breakout *BreakoutPlan `json:"breakout,omitempty"` // breakout_open
+	Rooms    []BreakoutIn  `json:"rooms,omitempty"`
 }
 
 // MediaState is what a participant sends: their own choice, not something anyone else can switch on.
@@ -56,7 +61,7 @@ type Leg struct {
 	Relayed bool    `json:"relayed"`
 }
 
-// PollDraft and BreakoutIn are filled in by later parts of the room (collaboration.go).
+// PollDraft is a poll a host asks; BreakoutIn is a breakout room a host opens.
 type PollDraft struct {
 	Question  string   `json:"question"`
 	Options   []string `json:"options"`
@@ -65,8 +70,8 @@ type PollDraft struct {
 }
 
 type BreakoutIn struct {
-	Name   string   `json:"name"`
-	People []string `json:"people"`
+	Name   string   `json:"name"`   // "": pages show "Room n" in their own language
+	People []string `json:"people"` // participant IDs in the main room
 }
 
 // ICEServer is a STUN or TURN server for the page's RTCPeerConnection.

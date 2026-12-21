@@ -1,16 +1,19 @@
 // The meeting: everyone's video and sound, one's own controls, the people and the meeting's details. The media
 // engine (../media) decides how media travels; this page shows what it has and sends what the person does.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@riwaq/i18n";
 import { Avatar, Button, Dialog, Icon, IconButton, Menu, cx, useToast, type IconName } from "@riwaq/ui";
 import { Engine, type EngineState } from "../media/engine";
 import type { PeerView, ServerMessage } from "../media/types";
 import { door as doorApi, doorURL, liveURL, type Door } from "../lib/api";
 import type { LocalMedia } from "../lib/devices";
+import { AnnouncementCard, AssignBoard, BreakoutPanel, BreakoutPill, CreateBreakouts, InBreakout, RoomsOpen, roomName, type Announcement, type Breakouts, type Plan } from "./breakout";
+import { ChatPanel, FloatingReactions, HostControls, PollsPanel, ReactionBar, useCollab, type Rules } from "./collab";
 import { DeviceDialog, Preview, Video } from "./preview";
 
 type Waiting = { id: string; name: string; guest: boolean; reason: "room" | "host"; since: number };
+type Panel = "people" | "info" | "chat" | "polls" | "host" | "breakouts";
 
 // Reasons the meeting ended for this person that the page shows as such (the rest: they left).
 const OVER = new Set(["removed", "denied", "locked", "full", "ended", "meeting_ended", "ended_by_host", "ended_by_admin", "time_limit", "cancelled"]);
@@ -31,36 +34,132 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   const [s, setS] = useState<EngineState | null>(null);
   const [lobby, setLobby] = useState<Waiting[]>([]);
   const [locked, setLocked] = useState(false);
-  const [panel, setPanel] = useState<"people" | "info" | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [reacting, setReacting] = useState(false);
+  // A host asked this person to turn their microphone on: who, until they answer.
+  const [asked, setAsked] = useState<string | null>(null);
+  const [mayUnmute, setMayUnmute] = useState(false);
   const [screen, setScreen] = useState<MediaStreamTrack | null>(null);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [ending, setEnding] = useState(false);
   const [notice, setNotice] = useState<{ until: number } | null>(null);
   const engine = useRef<Engine | null>(null);
+  // Breakout rooms: where this page is (0: the meeting's main room), the rooms, and one's own room.
+  const [where, setWhere] = useState(0);
+  const [bo, setBo] = useState<Breakouts | null>(null);
+  const [mine, setMine] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const [assigning, setAssigning] = useState<{ count: number; minutes: number; canReturn: boolean } | null>(null);
+  const [announcement, setAnnouncement] = useState<Announcement | null>(null);
+  // How the current connection ends when the page changes rooms, and a ticket already in hand for the next one.
+  const exit = useRef<{ move?: number; back?: boolean } | null>(null);
+  const pending = useRef<string | null>(null);
+
+  // To a breakout room: the ticket comes first, while still in the main room, which the server requires.
+  const goTo = useCallback(async (n: number) => {
+    try {
+      pending.current = liveURL((await doorApi.post<{ ticket: string }>(`/${door.code}/ticket?breakout=${n}`)).ticket);
+    } catch {
+      toast({ tone: "bad", text: t("breakout.cantJoin") });
+      return;
+    }
+    exit.current = { move: n };
+    setS(null);
+    setLobby([]);
+    setPanel((p) => (p === "breakouts" || p === "host" ? null : p));
+    setWhere(n);
+  }, [door.code, t, toast]);
+  const backToMain = useCallback((closed: boolean) => {
+    exit.current = closed ? null : { back: true };
+    setS(null);
+    setWhere(0);
+  }, []);
+
+  // The latest of what message handlers need, without restarting the engine when it changes.
+  const live = useRef({ s, media, toggle, screen, where, goTo });
+  live.current = { s, media, toggle, screen, where, goTo };
+  const nameOf = useCallback((id: string) => live.current.s?.peers.find((p) => p.id === id)?.name ?? (id === live.current.s?.self?.id ? t("room.you") : ""), [t]);
+  const collab = useCollab(nameOf);
+  const handleCollab = collab.handle;
 
   const onMessage = useCallback((m: ServerMessage) => {
+    if (handleCollab(m)) return;
     switch (m.t) {
+      case "muted":
+        // Only ever off: the page turns its own microphone off, as asked or as the rules hold it.
+        if (live.current.media.micOn) void live.current.toggle("mic");
+        setMayUnmute(false);
+        toast({ tone: "info", text: t(m.reason === "locked" ? "collab.micLocked" : "collab.mutedByHost") });
+        return;
+      case "unmute_ask":
+        setMayUnmute(true);
+        setAsked(nameOf(m.from ?? ""));
+        return;
+      case "breakouts": {
+        const v = m.x as Breakouts;
+        setBo(v.open ? v : null);
+        if (!v.open) setMine(0);
+        return;
+      }
+      case "breakout": {
+        const x = m.x as { room: number; go: boolean };
+        setMine(x.room);
+        if (x.go && live.current.where === 0) void live.current.goTo(x.room);
+        return;
+      }
+      case "announce": {
+        const x = m.x as { name: string; text: string; room: number };
+        setAnnouncement({ key: Date.now(), ...x });
+        return;
+      }
+      case "help": toast({ tone: "info", text: t("breakout.helpSent") }); return;
+      case "stop_share":
+        live.current.screen?.stop();
+        setScreen(null);
+        toast({ tone: "info", text: t("collab.shareHostsOnly") });
+        return;
       case "lobby": setLobby((m.x as Waiting[] | null) ?? []); return;
       case "locked": setLocked(Boolean(m.x)); return;
       case "notice": if (m.reason === "time_limit_soon") setNotice({ until: Number(m.x) }); return;
       case "refused":
         if (m.reason === "full") toast({ tone: "bad", text: t("room.fullCantAdmit") });
         else if (m.reason === "not_host") toast({ tone: "bad", text: t("errors.forbidden") });
+        else if (m.reason) toast({ tone: "bad", text: t(`collab.refused_${m.reason}`) });
     }
-  }, [t, toast]);
+  }, [t, toast, handleCollab, nameOf]);
 
   // One engine for the whole visit; the page's own camera and microphone go to it as they change.
+  // One engine for each room the page is in; the page's own camera and microphone go to it as they change.
   useEffect(() => {
-    const e = new Engine({
-      ticket: async () => liveURL((await doorApi.post<{ ticket: string }>(`/${door.code}/ticket`)).ticket),
-      onChange: setS,
+    const path = `/${door.code}/ticket${where ? `?breakout=${where}` : ""}`;
+    const e: Engine = new Engine({
+      ticket: async () => {
+        const ready = pending.current;
+        pending.current = null;
+        return ready ?? liveURL((await doorApi.post<{ ticket: string }>(path)).ticket);
+      },
+      // An engine the page has moved on from says nothing more.
+      onChange: (st) => { if (engine.current === e) setS(st); },
       onMessage,
       probeUrl: `${doorURL(door.code)}/probe`,
     });
     engine.current = e;
+    // What the page sends now: from the start in every room (later changes reach it through the effects below).
+    const { media: md, screen: sc } = live.current;
+    if (md.micOn && md.mic) void e.setLocal("mic", md.mic);
+    if (md.camOn && md.cam) void e.setLocal("cam", md.cam);
+    if (sc) void e.setLocal("screen", sc);
     e.start();
-    return () => { e.leave(); engine.current = null; };
-  }, [door.code, onMessage]);
+    return () => {
+      engine.current = null;
+      const x = exit.current;
+      exit.current = null;
+      if (x?.move) e.moveTo(x.move);
+      else if (x?.back) e.back();
+      else e.leave();
+    };
+  }, [door.code, onMessage, where]);
+
 
   useEffect(() => { void engine.current?.setLocal("mic", media.micOn ? media.mic : null); }, [media.mic, media.micOn]);
   useEffect(() => { void engine.current?.setLocal("cam", media.camOn ? media.cam : null); }, [media.cam, media.camOn]);
@@ -69,10 +168,15 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   // The meeting is over for this person: the page says why.
   useEffect(() => {
     if (s && (s.status === "ended" || s.status === "failed")) {
+      if (where > 0 && s.reason === "breakout_closed") {
+        toast({ tone: "info", text: t("breakout.closed") });
+        backToMain(true);
+        return;
+      }
       screen?.stop();
       onLeave(s.reason && OVER.has(s.reason) ? s.reason : s.status === "failed" ? "connection_lost" : "left");
     }
-  }, [s, screen, onLeave]);
+  }, [s, screen, onLeave, where, backToMain, t, toast]);
 
   const share = async () => {
     if (screen) { screen.stop(); return setScreen(null); }
@@ -98,18 +202,58 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
 
   const self = s.self;
   const runs = self?.role === "host" || self?.role === "cohost";
+  const here = where ? bo?.rooms.find((r) => r.n === where) : undefined;
+  const openBreakouts = (plan: Plan) => { setCreating(false); setAssigning(null); send({ t: "breakout_open", breakout: plan }); setPanel("breakouts"); };
+  const micHeld = !runs && !collab.rules.unmute && !mayUnmute && !media.micOn;
+  const openPanel = (p: Panel) => {
+    setPanel((x) => (x === p ? null : p));
+    if (p === "chat") collab.clearUnread();
+    if (p === "polls") collab.seenPoll();
+  };
   return (
     <div className="flex h-dvh flex-col bg-ink text-on-dark">
-      <TopBar door={door} s={s} locked={locked} />
+      <TopBar door={door} s={s} locked={locked}
+        pill={bo && (where ? <BreakoutPill label={roomName(t, { n: where, name: here?.name })} closes={bo.closes} /> : runs && <BreakoutPill label={t("breakout.title")} closes={bo.closes} />)} />
       <Banners s={s} notice={notice} />
       <div className="flex min-h-0 flex-1 gap-12 px-12">
-        <Stage s={s} media={media} mirror={mirror} screen={screen} speakerId={media.speakerId} />
+        <div className="relative flex min-w-0 flex-1">
+          <Stage s={s} media={media} mirror={mirror} screen={screen} speakerId={media.speakerId} />
+          <FloatingReactions list={collab.floating} />
+          <div className="pointer-events-none absolute inset-x-0 top-8 z-10 flex flex-col items-center gap-8 px-8 [&>*]:pointer-events-auto">
+            {where > 0 && <InBreakout name={roomName(t, { n: where, name: here?.name })} mayReturn={!!bo?.canReturn || runs}
+              onHelp={() => send({ t: "help" })} onBack={() => backToMain(false)} />}
+            {where === 0 && bo && !runs && (mine > 0 || bo.choose) && <RoomsOpen bo={bo} mine={mine} onJoin={(n) => void goTo(n)} />}
+            {announcement && <AnnouncementCard a={announcement} onClose={() => setAnnouncement(null)} />}
+          </div>
+          {assigning && <AssignBoard count={assigning.count} people={s.peers} onCancel={() => setAssigning(null)}
+            onOpen={(rooms) => openBreakouts({ rooms: rooms.map((people) => ({ name: "", people })), choose: false, canReturn: assigning.canReturn, minutes: assigning.minutes })} />}
+          {reacting && (
+            <div className="absolute inset-x-0 bottom-8 flex justify-center">
+              <ReactionBar onPick={(what) => send({ t: "react", value: what })} />
+            </div>
+          )}
+        </div>
         {panel === "people" && <PeoplePanel s={s} lobby={lobby} runs={runs} locked={locked} send={send} onClose={() => setPanel(null)} />}
         {panel === "info" && <InfoPanel door={door} s={s} onClose={() => setPanel(null)} />}
+        {panel === "chat" && <Side title={t("collab.chat")} onClose={() => setPanel(null)}><ChatPanel chat={collab.chat} rules={collab.rules} runs={runs} selfId={self?.id} send={send} /></Side>}
+        {panel === "polls" && <Side title={t("collab.polls")} onClose={() => setPanel(null)}><PollsPanel polls={collab.polls} runs={runs} send={send} /></Side>}
+        {panel === "breakouts" && runs && bo && where === 0 && <Side title={t("breakout.title")} onClose={() => setPanel(null)}><BreakoutPanel bo={bo} send={send} onJoin={(n) => void goTo(n)} /></Side>}
+        {panel === "host" && runs && <Side title={t("collab.hostControls")} onClose={() => setPanel(null)}><HostControls rules={collab.rules} locked={locked} send={send} people={s.peers} /></Side>}
       </div>
       <Toolbar door={door} media={media} screen={!!screen} runs={runs} panel={panel} people={s.peers.length + 1} waiting={runs ? lobby.length : 0}
+        rules={collab.rules} micHeld={micHeld} hand={!!self?.hand} reacting={reacting} unread={panel === "chat" ? 0 : collab.unread}
+        newPoll={panel !== "polls" && collab.newPoll}
         onMic={() => void toggle("mic")} onCam={() => void toggle("cam")} onShare={() => void share()} onDevices={() => setDevicesOpen(true)}
-        onPanel={(p) => setPanel((x) => (x === p ? null : p))} onLeave={leave} onEnd={() => setEnding(true)} />
+        onReact={() => setReacting((r) => !r)} onHand={() => send({ t: "hand", on: !self?.hand })}
+        onPanel={openPanel} onLeave={leave} onEnd={() => setEnding(true)}
+        onBreakouts={runs && where === 0 ? () => (bo ? setPanel("breakouts") : setCreating(true)) : undefined} title={where ? roomName(t, { n: where, name: here?.name }) : undefined} />
+      {creating && <CreateBreakouts people={s.peers} onClose={() => setCreating(false)} onOpen={openBreakouts}
+        onAssign={(count, minutes, canReturn) => { setCreating(false); setAssigning({ count, minutes, canReturn }); }} />}
+      {asked !== null && (
+        <Dialog width={440} icon="mic" title={t("collab.askedTitle")} description={t("collab.askedHint", { name: asked || t("collab.aHost") })} onClose={() => setAsked(null)}
+          onSubmit={() => { setAsked(null); if (!media.micOn) void toggle("mic"); }}
+          footer={<><Button kind="secondary" onClick={() => setAsked(null)}>{t("collab.stayMuted")}</Button><Button type="submit" icon="mic">{t("collab.turnOn")}</Button></>} />
+      )}
       {devicesOpen && <DeviceDialog media={media} choose={choose} onClose={() => setDevicesOpen(false)} />}
       {ending && (
         <Dialog width={440} tone="bad" icon="phone-off" title={t("room.endTitle")} description={t("room.endHint")} onClose={() => setEnding(false)}
@@ -148,7 +292,7 @@ function WaitingScreen({ door, mirror, reason, media, onToggle, onDevices, onCan
   );
 }
 
-function TopBar({ door, s, locked }: { door: Door; s: EngineState; locked: boolean }) {
+function TopBar({ door, s, locked, pill }: { door: Door; s: EngineState; locked: boolean; pill?: ReactNode }) {
   const { t } = useI18n();
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, []);
@@ -160,6 +304,7 @@ function TopBar({ door, s, locked }: { door: Door; s: EngineState; locked: boole
       <div className="flex items-center gap-16">
         {(door.e2ee || s.mode?.e2ee) && <span className="flex items-center gap-6"><Icon name="shield-check" size={16} />{t("room.encrypted")}</span>}
         {locked && <span className="flex items-center gap-6"><Icon name="lock" size={16} />{t("room.locked")}</span>}
+        {pill}
       </div>
       <span className="flex items-center gap-6" dir="ltr"><Icon name="clock" size={16} /><span aria-label={t("room.elapsed")}>{hms}</span></span>
     </header>
@@ -255,24 +400,34 @@ function Sound({ track, speakerId }: { track?: MediaStreamTrack | null; speakerI
   return <audio ref={ref} autoPlay />;
 }
 
-function Toolbar({ door, media, screen, runs, panel, people, waiting, onMic, onCam, onShare, onDevices, onPanel, onLeave, onEnd }: {
-  door: Door; media: LocalMedia; screen: boolean; runs: boolean; panel: string | null; people: number; waiting: number;
-  onMic: () => void; onCam: () => void; onShare: () => void; onDevices: () => void; onPanel: (p: "people" | "info") => void; onLeave: () => void; onEnd: () => void;
+function Toolbar({ door, media, screen, runs, panel, people, waiting, rules, micHeld, hand, reacting, unread, newPoll, onMic, onCam, onShare, onDevices, onReact, onHand, onPanel, onLeave, onEnd, onBreakouts, title }: {
+  door: Door; media: LocalMedia; screen: boolean; runs: boolean; panel: Panel | null; people: number; waiting: number;
+  rules: Rules; micHeld: boolean; hand: boolean; reacting: boolean; unread: number; newPoll: boolean;
+  onMic: () => void; onCam: () => void; onShare: () => void; onDevices: () => void; onReact: () => void; onHand: () => void;
+  onPanel: (p: Panel) => void; onLeave: () => void; onEnd: () => void; onBreakouts?: () => void; title?: string;
 }) {
   const { t, lang } = useI18n();
   const [now, setNow] = useState(new Date());
   useEffect(() => { const i = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(i); }, []);
-  const mayShare = runs || door.settings.share !== "hosts";
-  const round = (on: boolean, danger?: boolean) => cx("flex h-48 items-center justify-center gap-6 rounded-pill px-16", on ? "bg-ink-2 hover:bg-ink-3" : danger ? "bg-bad hover:bg-bad-dot" : "bg-lav text-text");
+  const mayShare = runs || rules.share !== "hosts";
+  const mayReact = runs || rules.reactions;
+  const round = (on: boolean, danger?: boolean) => cx("flex h-48 items-center justify-center gap-6 rounded-pill px-16 disabled:opacity-45", on ? "bg-ink-2 hover:bg-ink-3" : danger ? "bg-bad hover:bg-bad-dot" : "bg-lav text-text");
+  const side = (p: Panel, icon: IconName, label: string, badge?: number | boolean, warn?: boolean) => (
+    <span className="relative">
+      <IconButton icon={icon} label={label} kind="ghost" onClick={() => onPanel(p)} className={cx("text-on-dark", panel === p && "bg-ink-2")} />
+      {badge ? <span className={cx("pointer-events-none absolute -end-2 -top-2 min-w-18 rounded-pill px-4 text-center text-caption text-ink", warn ? "bg-warn-dot" : "bg-lav")}>{badge === true ? "•" : badge}</span> : null}
+    </span>
+  );
+  const micLabel = micHeld ? t("collab.micHeld") : media.micOn ? t("devices.micOff") : t("devices.micOn");
   return (
     <footer className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-12 px-16 py-16">
       <div className="hidden min-w-0 items-center gap-10 text-small md:flex">
         <span dir="ltr">{new Intl.DateTimeFormat(lang === "ar" ? "ar-u-nu-latn" : "en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now)}</span>
         <span className="h-16 border-s border-on-dark-muted" aria-hidden />
-        <bdi className="truncate">{door.title}</bdi>
+        <bdi className="truncate">{title ?? door.title}</bdi>
       </div>
       <div className="col-start-2 flex items-center gap-10">
-        <button type="button" aria-pressed={media.micOn} onClick={onMic} className={round(media.micOn, true)} aria-label={media.micOn ? t("devices.micOff") : t("devices.micOn")} title={media.micOn ? t("devices.micOff") : t("devices.micOn")}>
+        <button type="button" aria-pressed={media.micOn} onClick={onMic} disabled={micHeld} className={round(media.micOn, true)} aria-label={micLabel} title={micLabel}>
           <Icon name={media.micOn ? "mic" : "mic-off"} size={20} />
         </button>
         <button type="button" aria-pressed={media.camOn} onClick={onCam} className={round(media.camOn, true)} aria-label={media.camOn ? t("devices.turnCamOff") : t("devices.turnCamOn")} title={media.camOn ? t("devices.turnCamOff") : t("devices.turnCamOn")}>
@@ -283,8 +438,20 @@ function Toolbar({ door, media, screen, runs, panel, people, waiting, onMic, onC
             <Icon name="monitor-up" size={20} />
           </button>
         )}
+        {mayReact && (
+          <button type="button" aria-pressed={reacting} onClick={onReact} className={cx(round(!reacting), reacting && "bg-lav text-text")} aria-label={t("collab.reactions")} title={t("collab.reactions")}>
+            <Icon name="smile" size={20} />
+          </button>
+        )}
+        <button type="button" aria-pressed={hand} onClick={onHand} className={cx(round(!hand), hand && "bg-lav text-text")} aria-label={hand ? t("collab.lowerHand") : t("collab.raiseHand")} title={hand ? t("collab.lowerHand") : t("collab.raiseHand")}>
+          <Icon name="hand" size={20} />
+        </button>
         <Menu label={t("room.more")} className="min-w-240" triggerClassName={round(true)} trigger={<Icon name="ellipsis-vertical" size={20} />}
-          items={[{ label: t("devices.settings"), icon: "settings", onSelect: onDevices }]} />
+          items={[
+            { label: t("collab.polls"), icon: "vote", onSelect: () => onPanel("polls") },
+            ...(onBreakouts ? [{ label: t("breakout.title"), icon: "split" as IconName, onSelect: onBreakouts }] : []),
+            { label: t("devices.settings"), icon: "settings", onSelect: onDevices },
+          ]} />
         {runs ? (
           <Menu label={t("room.leave")} className="min-w-260" triggerClassName="flex h-48 items-center gap-8 rounded-pill bg-bad px-20 text-small font-medium hover:bg-bad-dot"
             trigger={<><Icon name="phone-off" size={20} />{t("room.leave")}</>}
@@ -299,11 +466,11 @@ function Toolbar({ door, media, screen, runs, panel, people, waiting, onMic, onC
         )}
       </div>
       <div className="flex items-center justify-end gap-4">
-        <IconButton icon="info" label={t("room.info")} kind="ghost" onClick={() => onPanel("info")} className={cx("text-on-dark", panel === "info" && "bg-ink-2")} />
-        <span className="relative">
-          <IconButton icon="users" label={t("room.people")} kind="ghost" onClick={() => onPanel("people")} className={cx("text-on-dark", panel === "people" && "bg-ink-2")} />
-          <span className={cx("pointer-events-none absolute -end-2 -top-2 min-w-18 rounded-pill px-4 text-center text-caption", waiting ? "bg-warn-dot text-ink" : "bg-lav text-ink")}>{waiting || people}</span>
-        </span>
+        {side("info", "info", t("room.info"))}
+        {side("people", "users", t("room.people"), waiting || people, waiting > 0)}
+        {side("chat", "message-square", t("collab.chat"), unread)}
+        {newPoll && side("polls", "vote", t("collab.polls"), true)}
+        {runs && side("host", "user-cog", t("collab.hostControls"))}
       </div>
     </footer>
   );
@@ -324,10 +491,18 @@ function Side({ title, onClose, children }: { title: string; onClose: () => void
 
 function PeoplePanel({ s, lobby, runs, locked, send, onClose }: { s: EngineState; lobby: Waiting[]; runs: boolean; locked: boolean; send: (m: object) => void; onClose: () => void }) {
   const { t } = useI18n();
-  const people = [...(s.self ? [s.self] : []), ...s.peers];
+  const all = [...(s.self ? [s.self] : []), ...s.peers];
+  // Raised hands first, in the order they went up.
+  const people = [...all.filter((p) => p.hand).sort((a, b) => a.hand! - b.hand!), ...all.filter((p) => !p.hand)];
   const selfIsHost = s.self?.role === "host";
+  const [handOver, setHandOver] = useState<PeerView | null>(null);
   return (
     <Side title={t("room.peopleCount", { count: people.length })} onClose={onClose}>
+      {handOver && (
+        <Dialog width={440} icon="arrow-left-right" title={t("collab.makeHostTitle", { name: handOver.name })} description={t("collab.makeHostHint")}
+          onClose={() => setHandOver(null)} onSubmit={() => { send({ t: "role", id: handOver.id, value: "host" }); setHandOver(null); }}
+          footer={<><Button kind="secondary" onClick={() => setHandOver(null)}>{t("room.cancel")}</Button><Button type="submit">{t("collab.makeHost")}</Button></>} />
+      )}
       {runs && (
         <label className="mb-16 flex items-center justify-between gap-12 rounded-md bg-canvas px-14 py-10 text-small">
           <span className="flex items-center gap-8"><Icon name={locked ? "lock" : "lock-open"} size={16} />{t("room.lockMeeting")}</span>
@@ -365,12 +540,18 @@ function PeoplePanel({ s, lobby, runs, locked, send, onClose }: { s: EngineState
                 <p className="truncate text-small"><bdi>{p.name}</bdi>{self && <span className="text-muted"> ({t("room.you")})</span>}</p>
                 {(p.role === "host" || p.role === "cohost" || p.guest) && <p className="text-caption text-muted">{p.guest ? t("room.guestTag") : t(`room.role_${p.role}`)}</p>}
               </div>
+              {p.hand ? <Icon name="hand" size={16} label={t("collab.handRaised")} className="text-violet" /> : null}
               <Icon name={p.media.mic ? "mic" : "mic-off"} size={16} label={p.media.mic ? t("room.micOn") : t("room.micOff")} className={p.media.mic ? "" : "text-bad"} />
               {canActOn && (
                 <Menu label={t("room.actionsFor", { name: p.name })} className="min-w-220" triggerClassName="flex size-32 items-center justify-center rounded-pill hover:bg-subtle"
                   trigger={<Icon name="ellipsis-vertical" size={16} />}
                   items={[
+                    ...(p.hand ? [{ label: t("collab.lowerHand"), icon: "hand" as IconName, onSelect: () => send({ t: "lower", id: p.id }) }] : []),
+                    p.media.mic
+                      ? { label: t("collab.mute"), icon: "mic-off" as IconName, onSelect: () => send({ t: "mute", id: p.id }) }
+                      : { label: t("collab.askUnmute"), icon: "mic" as IconName, onSelect: () => send({ t: "ask_unmute", id: p.id }) },
                     ...(!p.guest && p.role === "member" ? [{ label: t("room.makeCohost"), icon: "crown" as IconName, onSelect: () => send({ t: "role", id: p.id, value: "cohost" }) }] : []),
+                    ...(selfIsHost && !p.guest ? [{ label: t("collab.makeHost"), icon: "arrow-left-right" as IconName, onSelect: () => setHandOver(p) }] : []),
                     ...(p.role === "cohost" ? [{ label: t("room.removeCohost"), icon: "user-round" as IconName, onSelect: () => send({ t: "role", id: p.id, value: "member" }) }] : []),
                     { label: t("room.remove"), icon: "user-x" as IconName, onSelect: () => send({ t: "remove", id: p.id }) },
                   ]} />

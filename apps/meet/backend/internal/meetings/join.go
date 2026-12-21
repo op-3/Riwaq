@@ -247,8 +247,9 @@ func (s *Service) GuestFor(ctx context.Context, pass string) (*db.Guest, error) 
 	return &g, nil
 }
 
-// Ticket lets the visitor open the meeting's live connection, after the same decision the door showed.
-func (s *Service) Ticket(ctx context.Context, code string, v Visitor) (string, error) {
+// Ticket lets the visitor open the meeting's live connection, after the same decision the door showed. breakout
+// asks for one of the meeting's breakout rooms instead, which the meeting's room allows or not.
+func (s *Service) Ticket(ctx context.Context, code string, v Visitor, breakout int) (string, error) {
 	if s.Rooms == nil {
 		return "", httpx.E(503, "unavailable", "Meetings are not available right now.")
 	}
@@ -279,6 +280,13 @@ func (s *Service) Ticket(ctx context.Context, code string, v Visitor) (string, e
 		return "", httpx.E(403, a.reason, "You can't join this meeting.")
 	}
 	room := s.Rooms.room(m, pol, media)
+	if breakout > 0 {
+		child, why := room.Breakout(a.who, breakout)
+		if why != "" {
+			return "", httpx.E(409, why, "That breakout room isn't open to you.")
+		}
+		return s.Rooms.Tickets.Issue(child, a.who, false), nil
+	}
 	return s.Rooms.Tickets.Issue(room, a.who, a.wait), nil
 }
 
@@ -340,17 +348,27 @@ func (rs *Rooms) state(id uuid.UUID) (roomState, bool) {
 // ServerLost moves the meetings whose media server stopped answering (media.Placement's Moved).
 func (rs *Rooms) ServerLost(rooms []string) {
 	rs.mu.Lock()
-	var hit []*live.Room
+	type lost struct {
+		room  *live.Room
+		child string // a breakout room's name, or "" for the meeting's own room
+	}
+	var hit []lost
 	for _, lr := range rs.m {
 		for _, name := range rooms {
 			if lr.room.ID() == name {
-				hit = append(hit, lr.room)
+				hit = append(hit, lost{room: lr.room})
+			} else if strings.HasPrefix(name, lr.room.ID()+"-b") {
+				hit = append(hit, lost{room: lr.room, child: name})
 			}
 		}
 	}
 	rs.mu.Unlock()
-	for _, r := range hit {
-		r.Do(func(r *live.Room) { r.ServerLost() })
+	for _, h := range hit {
+		if h.child == "" {
+			h.room.Do(func(r *live.Room) { r.ServerLost() })
+		} else {
+			h.room.Do(func(r *live.Room) { r.ChildServerLost(h.child) })
+		}
 	}
 }
 
@@ -427,7 +445,9 @@ func (rs *Rooms) room(m db.Meeting, pol policy.Policy, media policy.Media) *live
 	}
 	lr := &liveRoom{s: rs.Service, meeting: m.ID, title: m.Title, e2ee: m.E2ee, work: make(chan func(context.Context), 1024), rows: map[string]uuid.UUID{}, hosts: map[string]bool{}}
 	mp, hp := media.Live(settingsOf(m.Settings).Mode)
-	cfg := live.Config{ID: uuid.NewString(), Meeting: m.ID.String(), Chosen: mp.Default, E2EE: m.E2ee, Policy: mp, Host: hp,
+	set := settingsOf(m.Settings)
+	cfg := live.Config{ID: uuid.NewString(), Meeting: m.ID.String(), Organizer: m.OrganizerID.String(), Chosen: mp.Default, E2EE: m.E2ee, Policy: mp, Host: hp,
+		Rules: live.Rules{Share: set.Share, Chat: set.Chat, Reactions: set.Reactions, Unmute: true},
 		Media: rs.Media, Relay: rs.Relay, Grace: 30 * time.Second, MaxPeople: pol.MaxPeople,
 		MaxDuration: time.Duration(pol.MaxMinutes) * time.Minute, StartWithoutHost: pol.StartWithoutHost, Events: lr, Log: rs.Log}
 	cfg.Closed = func() {
@@ -539,6 +559,25 @@ func (lr *liveRoom) Cohosts(users []string) {
 				}
 			}
 			_ = s.q().SetCohosts(ctx, db.SetCohostsParams{ID: lr.session.ID, Cohosts: ids})
+		}
+	})
+}
+
+func (lr *liveRoom) Said(p *live.Peer, text string, at time.Time) {
+	who := p.Who
+	lr.do(func(ctx context.Context) {
+		if lr.session == nil {
+			return
+		}
+		row := db.AddChatParams{SessionID: lr.session.ID, Name: who.Name, Text: text, SentAt: at}
+		if id, err := uuid.Parse(who.User); err == nil {
+			row.UserID = &id
+		}
+		if id, err := uuid.Parse(who.GuestID); err == nil {
+			row.GuestID = &id
+		}
+		if err := lr.s.q().AddChat(ctx, row); err != nil {
+			slog.ErrorContext(ctx, "keeping a chat message", "meeting", lr.meeting, "error", err)
 		}
 	})
 }

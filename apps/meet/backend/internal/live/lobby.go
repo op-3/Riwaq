@@ -203,18 +203,39 @@ func (r *Room) moderate(p *Peer, m *In) bool {
 	case "role":
 		t := r.peers[m.ID]
 		want := Role(m.Value)
-		if t == nil || t.Who.Guest || t.Who.Role == RoleHost || want != RoleCohost && want != RoleMember || t.Who.Role == want {
+		if t == nil || t == p || t.Who.Guest || t.Who.Role == RoleHost || t.Who.Role == want {
 			return true
 		}
+		switch want {
+		case RoleCohost, RoleMember:
+		case RoleHost:
+			// Only the host hands the meeting over; they stay on as a co-host.
+			if p.Who.Role != RoleHost {
+				r.send(p, out{T: "refused", Reason: "not_host", ID: m.T})
+				return true
+			}
+			p.Who.Role = RoleCohost
+			r.broadcast("", out{T: "peer", Peer: ptr(p.view())})
+		default:
+			return true
+		}
+		before := t.Who.Runs()
 		t.Who.Role = want
 		r.broadcast("", out{T: "peer", Peer: ptr(t.view())})
-		if want == RoleCohost {
-			r.send(t, out{T: "lobby", Extra: r.Waiting()})
+		if t.Who.Runs() != before {
+			if t.Who.Runs() {
+				r.send(t, out{T: "lobby", Extra: r.Waiting()})
+			}
+			// Results only hosts see become theirs, or stop being.
+			for _, q := range r.polls {
+				r.send(t, out{T: "poll", Extra: q.view(t)})
+			}
 		}
 		if r.cfg.Events != nil {
+			// Everyone running the meeting who is not its organizer, so they come back with that role.
 			var users []string
 			for _, id := range r.order {
-				if q := r.peers[id]; q.Who.Role == RoleCohost && q.Who.User != "" {
+				if q := r.peers[id]; q.Who.Runs() && q.Who.User != "" && q.Who.User != r.cfg.Organizer {
 					users = append(users, q.Who.User)
 				}
 			}
@@ -233,6 +254,7 @@ func (r *Room) End(by, why string) {
 	if r.cfg.Events != nil {
 		r.cfg.Events.Ended(by, why)
 	}
+	r.endBreakouts(by, why)
 	for _, id := range slices.Clone(r.lobbyOrder) {
 		r.leaveLobby(r.lobby[id], "ended")
 	}

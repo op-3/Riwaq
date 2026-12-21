@@ -117,6 +117,7 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/meetings/{id}/respond", s.do(s.respond))
 			r.Get("/history", s.do(s.history))
 			r.Get("/sessions/{id}", s.do(s.session))
+			r.Get("/sessions/{id}/chat", s.do(s.sessionChat))
 		})
 	})
 	return r
@@ -279,7 +280,15 @@ func (s *Server) ticket(w http.ResponseWriter, r *http.Request) error {
 	if err := s.Limits.Allow(r.Context(), limit.Ticket, key); err != nil {
 		return err
 	}
-	t, err := s.Meetings.Ticket(r.Context(), chi.URLParam(r, "code"), v)
+	breakout := 0
+	if b := r.URL.Query().Get("breakout"); b != "" {
+		n, err := strconv.Atoi(b)
+		if err != nil || n < 1 || n > 50 {
+			return httpx.Invalid(map[string]string{"breakout": "invalid"})
+		}
+		breakout = n
+	}
+	t, err := s.Meetings.Ticket(r.Context(), chi.URLParam(r, "code"), v, breakout)
 	if err != nil {
 		return err
 	}
@@ -543,6 +552,22 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, actor uuid.UUID
 		return err
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": list})
+	return nil
+}
+
+func (s *Server) sessionChat(w http.ResponseWriter, r *http.Request, actor uuid.UUID) error {
+	id, err := idParam(r, "id")
+	if err != nil {
+		return err
+	}
+	lines, err := s.Meetings.SessionChat(r.Context(), actor, id)
+	if errors.Is(err, meetings.ErrNotFound) {
+		return httpx.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": lines})
 	return nil
 }
 
