@@ -81,6 +81,8 @@ func serve(ctx context.Context, e *env.Reader) error {
 	kcURL, issuer := e.Required("KEYCLOAK_URL"), e.Required("OIDC_ISSUER")
 	clientSecret, key := e.Required("OIDC_CLIENT_SECRET"), e.Required("SESSION_KEY")
 	feedURL, feedSecret := e.Required("DIRECTORY_URL"), e.Required("DIRECTORY_SECRET")
+	// Meet's secret for keeping recordings in Drive; unset while Meet is not installed.
+	meetSecret := e.String("MEET_SECRET", "")
 	maxAge, addr := e.Duration("SESSION_MAX_AGE", 30*24*time.Hour), e.String("LISTEN", ":8080")
 	adminAddr := e.String("INTERNAL_LISTEN", ":8090")
 	store := storage.Config{Endpoint: e.Required("STORAGE_ENDPOINT"), Region: e.String("STORAGE_REGION", "us-east-1"),
@@ -196,7 +198,7 @@ func serve(ctx context.Context, e *env.Reader) error {
 	defer stop()
 	private := make(chan error, 1)
 	go func() {
-		err := httpx.Serve(ctx, adminAddr, api.Internal(svc, feedSecret))
+		err := httpx.Serve(ctx, adminAddr, api.Internal(svc, feedSecret, meetSecret, reader.Ready))
 		stop()
 		private <- err
 	}()

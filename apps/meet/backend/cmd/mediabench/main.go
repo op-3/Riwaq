@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -27,13 +28,14 @@ func main() {
 	key, secret := flag.String("key", "", "media server API key"), flag.String("secret", "", "media server API secret")
 	turn := flag.String("turn", "", "relay addresses, comma separated (stun:…, turn:…)")
 	turnSecret := flag.String("turn-secret", "", "relay shared secret")
+	recordings := flag.String("recordings", "", "the recordings directory as Egress sees it; empty: no recording")
 	flag.Parse()
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	place := media.NewPlacement()
 	if *lkURL != "" {
 		place.Set([]media.NodeConfig{{Server: media.Server{ID: "local", URL: *lkURL, API: *lkAPI, Key: *key, Secret: *secret}, Name: "local", MaxPeople: 1000, State: media.Active}})
 	}
-	b := &bench{rooms: map[string]*live.Room{}, place: place, log: log}
+	b := &bench{rooms: map[string]*live.Room{}, place: place, log: log, recordings: *recordings, egress: map[string]string{}}
 	place.Moved = func(rooms []string) {
 		for _, name := range rooms {
 			if r := b.get(strings.TrimPrefix(name, "bench-")); r != nil {
@@ -53,6 +55,8 @@ func main() {
 	mux.HandleFunc("/probe", live.Probe)
 	mux.HandleFunc("GET /rooms/{room}", b.room)
 	mux.HandleFunc("POST /rooms/{room}/needs", b.needs)
+	mux.HandleFunc("POST /rooms/{room}/record", b.record)
+	mux.HandleFunc("GET /rooms/{room}/record", b.recordState)
 	if *static != "" {
 		mux.Handle("/", http.FileServer(http.Dir(*static)))
 	}
@@ -70,6 +74,9 @@ type bench struct {
 	relays  *media.Relays
 	tickets live.Tickets
 	log     *slog.Logger
+	// recordings: Egress's directory; egress: room → its recording
+	recordings string
+	egress     map[string]string
 }
 
 func (b *bench) get(name string) *live.Room {
@@ -177,6 +184,86 @@ func (b *bench) needs(w http.ResponseWriter, r *http.Request) {
 		d = r.SetNeeds(live.Needs{Recording: q.Get("recording") == "1", Captions: q.Get("captions") == "1"})
 	})
 	writeJSON(w, d)
+}
+
+// record: POST /rooms/r/record?on=1|0 — records the room with Egress, as Meet does: the meeting moves to the media
+// server first, then Egress records it into <recordings>/<room>.mp4.
+func (b *bench) record(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("room")
+	room := b.get(name)
+	if room == nil || b.recordings == "" {
+		http.Error(w, "no room or no recording", 404)
+		return
+	}
+	ctx := r.Context()
+	if r.URL.Query().Get("on") != "1" {
+		b.mu.Lock()
+		id := b.egress[name]
+		b.mu.Unlock()
+		srv, ok := b.place.Server(room.ID())
+		if !ok || id == "" {
+			http.Error(w, "not recording", 409)
+			return
+		}
+		info, err := srv.StopRecording(ctx, id)
+		if err != nil {
+			http.Error(w, err.Error(), 502)
+			return
+		}
+		writeJSON(w, info)
+		return
+	}
+	room.Do(func(r *live.Room) { r.SetNeeds(live.Needs{Recording: true}) })
+	var srv *media.Server
+	for i := 0; i < 30; i++ {
+		var mode live.ModeView
+		room.Do(func(r *live.Room) { mode = r.Mode() })
+		if s, ok := b.place.Server(room.ID()); ok && mode.Mode == live.Server {
+			srv = s
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	if srv == nil {
+		http.Error(w, "the meeting did not move to the server", 504)
+		return
+	}
+	// As Meet does: the people are still connecting to the server, so Egress is asked again for a while.
+	var info media.EgressInfo
+	var err error
+	for i := 0; i < 20; i++ {
+		if info, err = srv.Record(ctx, room.ID(), b.recordings+"/"+name+".mp4"); err == nil {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), 502)
+		return
+	}
+	b.mu.Lock()
+	b.egress[name] = info.ID
+	b.mu.Unlock()
+	writeJSON(w, info)
+}
+
+// recordState: GET /rooms/r/record — Egress's state of the room's recording.
+func (b *bench) recordState(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("room")
+	b.mu.Lock()
+	id := b.egress[name]
+	b.mu.Unlock()
+	srv, _, ok := b.place.ServerByID("local")
+	if !ok || id == "" {
+		http.Error(w, "not recorded", 404)
+		return
+	}
+	info, found, err := srv.Recording(r.Context(), id)
+	if err != nil || !found {
+		http.Error(w, fmt.Sprint("not found ", err), 404)
+		return
+	}
+	writeJSON(w, info)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

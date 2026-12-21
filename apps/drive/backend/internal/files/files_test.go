@@ -67,7 +67,9 @@ func start(t *testing.T) *world {
 	if err := store.Ready(ready); err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, ctx: ctx, now: time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC), dir: directory.NewCopy()}
+	// The service's clock starts at the real time: the database stamps rows with its own now(), and tests that move
+	// this clock forward (retention, reconciliation) compare the two. A fixed date broke them the day after it.
+	w := &world{t: t, ctx: ctx, now: time.Now().UTC().Truncate(time.Second), dir: directory.NewCopy()}
 	box, err := seal.New("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	if err != nil {
 		t.Fatal(err)

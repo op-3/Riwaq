@@ -19,7 +19,7 @@ const root = resolve(here, "../..");
 const out = resolve(process.env.RIWAQ_BENCH_OUT ?? join(root, ".local/media-bench"));
 const project = "riwaq-media";
 const NET = "198.51.100"; // TEST-NET-2: never routed on the real internet
-const SERVER = `${NET}.10`, LIVEKIT = `${NET}.11`, RELAY = `${NET}.12`;
+const SERVER = `${NET}.10`, LIVEKIT = `${NET}.11`, RELAY = `${NET}.12`, VALKEY = `${NET}.13`, EGRESS = `${NET}.14`;
 const ROUTED = 8, PUBLIC = 2;
 const slots = [...Array.from({ length: ROUTED }, (_, i) => `r${i + 1}`), ...Array.from({ length: PUBLIC }, (_, i) => `u${i + 1}`)];
 
@@ -43,6 +43,12 @@ function composeFile(s) {
     `    - {host: ${RELAY}, port: 3478, protocol: tcp, secret: ${s.turn}, ttl: 14400}`,
     "keys:", `  ${s.key}: ${s.secret}`,
     "prometheus_port: 6789",
+    // Egress and the media server meet through the same Valkey.
+    "redis:", `  address: ${VALKEY}:6379`,
+  ].join("\n");
+  const egress = [
+    `api_key: ${s.key}`, `api_secret: ${s.secret}`, `ws_url: ws://${LIVEKIT}:7880`,
+    "redis:", `  address: ${VALKEY}:6379`, "health_port: 8080", "log_level: info",
   ].join("\n");
   const y = [];
   y.push("name: riwaq-media", "networks:", "  internet:", "    ipam: {config: [{subnet: " + NET + ".0/24}]}");
@@ -50,11 +56,17 @@ function composeFile(s) {
   y.push("services:");
   y.push("  server:", "    build: {context: " + JSON.stringify(root) + ", dockerfile: tests/media/server/Dockerfile}",
     "    image: riwaq-media-server", "    labels: {riwaq.env: test}",
-    `    command: ["-listen", ":8086", "-livekit-url", "ws://${LIVEKIT}:7880", "-livekit-api", "http://${LIVEKIT}:7880", "-key", "${s.key}", "-secret", "${s.secret}", "-turn", "stun:${RELAY}:3478,turn:${RELAY}:3478?transport=udp,turn:${RELAY}:3478?transport=tcp", "-turn-secret", "${s.turn}"]`,
+    `    command: ["-listen", ":8086", "-livekit-url", "ws://${LIVEKIT}:7880", "-livekit-api", "http://${LIVEKIT}:7880", "-key", "${s.key}", "-secret", "${s.secret}", "-turn", "stun:${RELAY}:3478,turn:${RELAY}:3478?transport=udp,turn:${RELAY}:3478?transport=tcp", "-turn-secret", "${s.turn}", "-recordings", "/recordings"]`,
     `    networks: {internet: {ipv4_address: ${SERVER}}}`);
   y.push("  livekit:", "    image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c",
     "    labels: {riwaq.env: test}", "    environment:", "      LIVEKIT_CONFIG: |", ...livekit.split("\n").map((l) => "        " + l),
     `    networks: {internet: {ipv4_address: ${LIVEKIT}}}`);
+  y.push("  valkey:", "    image: valkey/valkey:9.2.2-alpine", "    labels: {riwaq.env: test}", `    networks: {internet: {ipv4_address: ${VALKEY}}}`);
+  // Egress: LiveKit's recorder, writing into a directory the harness reads afterwards.
+  y.push("  egress:", "    image: livekit/egress:v1.15.0@sha256:ac244a40268ce1dd1510fbff6eb529609ec68aceff1602343f79be8ca08c355b",
+    "    labels: {riwaq.env: test}", "    shm_size: 1gb", "    environment:", "      EGRESS_CONFIG_BODY: |", ...egress.split("\n").map((l) => "        " + l),
+    `    volumes: [${JSON.stringify(join(out, "recordings") + ":/recordings")}]`,
+    `    networks: {internet: {ipv4_address: ${EGRESS}}}`, "    depends_on: [valkey, livekit]");
   y.push("  relay:", "    image: coturn/coturn:4.19.2@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f",
     "    labels: {riwaq.env: test}",
     `    command: ["-n", "--log-file=stdout", "--listening-ip=${RELAY}", "--relay-ip=${RELAY}", "--external-ip=${RELAY}", "--listening-port=3478", "--min-port=49160", "--max-port=49660", "--use-auth-secret", "--static-auth-secret=${s.turn}", "--realm=riwaq", "--no-tls", "--no-cli", "--no-multicast-peers", "--fingerprint", "--denied-peer-ip=10.0.0.0-10.255.255.255", "--denied-peer-ip=172.16.0.0-172.31.255.255", "--denied-peer-ip=192.168.0.0-192.168.255.255", "--user-quota=24", "--total-quota=1200"]`,
@@ -92,12 +104,13 @@ function camera() {
 
 function up() {
   mkdirSync(join(out, "runs"), { recursive: true });
+  mkdirSync(join(out, "recordings"), { recursive: true });
   const s = secrets();
   writeFileSync(join(out, "compose.yaml"), composeFile(s));
   camera();
   sh("npx", ["vite", "build", "tests/media/page", "--config", "tests/media/page/vite.config.ts"], { cwd: root, shell: true });
   sh("docker", compose("--profile", "build", "build", "client-image", "server", ...slots.filter((x) => x.startsWith("r")).map((x) => `router-${x}`).slice(0, 1)));
-  sh("docker", compose("up", "-d", "--wait", "server", "livekit", "relay", ...slots.map((x) => `client-${x}`)));
+  sh("docker", compose("up", "-d", "--wait", "server", "valkey", "livekit", "egress", "relay", ...slots.map((x) => `client-${x}`)));
 }
 
 const net = (slot, n) => sh("docker", compose("exec", "-T", `router-${slot}`, "/net.sh", ...n), { quiet: true });
@@ -148,6 +161,7 @@ async function run(name) {
       if (e.kill) sh("docker", compose("exec", "-T", `client-${e.kill}`, "sh", "-c", "pkill -9 -f '[c]hrom|[f]irefox' || true"), { quiet: true });
       if (e.livekit === "stop") { sh("docker", compose("stop", "-t", "0", "livekit"), { quiet: true }); writeFileSync(join(out, "livekit-stopped"), ""); }
       if (e.livekit === "start") sh("docker", compose("start", "livekit"), { quiet: true });
+      if (e.record) sh("docker", compose("exec", "-T", "client-u1", "node", "-e", `fetch("http://${SERVER}:8086/rooms/${room}/record?on=${e.record === "start" ? 1 : 0}",{method:"POST"}).then(async r=>console.log("record ${e.record}", r.status, await r.text()))`));
       if (e.needs) sh("docker", compose("exec", "-T", "client-u1", "node", "-e", `fetch("http://${SERVER}:8086/rooms/${room}/needs?${e.needs}",{method:"POST"}).then(r=>r.text()).then(console.log)`), { quiet: true });
     }, e.at * 1000);
   }
@@ -169,12 +183,32 @@ async function run(name) {
   }
   // started is this machine's clock; the browsers' samples use Docker's, measured within 50 ms of it.
   const result = { name, about: sc.about, room, started, people: sc.people, events: timeline, usage, samples: per };
+  if (sc.events?.some((e) => e.record)) result.recording = await recording(room, dir);
   writeFileSync(join(dir, "result.json"), JSON.stringify(result));
   const { summarize } = await import("./summarize.mjs");
   const sum = summarize(result);
   writeFileSync(join(dir, "summary.json"), JSON.stringify(sum, null, 2));
   console.log(JSON.stringify(sum, null, 2));
   return sum;
+}
+
+// recording waits for Egress to finish the room's file, then measures it: its streams, length, sound level, and three
+// pictures from it to look at.
+async function recording(room, dir) {
+  const ask = () => sh("docker", compose("exec", "-T", "client-u1", "node", "-e", `fetch("http://${SERVER}:8086/rooms/${room}/record").then(r=>r.text()).then(console.log)`), { quiet: true }).trim();
+  let info = {};
+  for (let i = 0; i < 60; i++) {
+    try { info = JSON.parse(ask()); } catch { info = {}; }
+    if (/COMPLETE|FAILED|ABORTED|LIMIT/.test(String(info.status))) break;
+    await sleep(2000);
+  }
+  const file = `${room}.mp4`;
+  if (!existsSync(join(out, "recordings", file))) return { egress: info, file: null };
+  const probe = sh("docker", ["run", "--rm", "--label", "riwaq.env=test", "-v", `${join(out, "recordings")}:/r:ro`, "-v", `${dir}:/o`, "alpine:3.25.1", "sh", "-c",
+    `apk add --no-cache ffmpeg >/dev/null && ffprobe -v error -show_entries format=duration,size:stream=codec_type,codec_name,width,height,duration -of json /r/${file} && ` +
+    `ffmpeg -v info -i /r/${file} -af volumedetect -f null - 2>&1 | grep -oE '(mean|max)_volume: [-0-9.]+ dB' > /o/volume.txt; ` +
+    `for t in 5 20 35; do ffmpeg -v error -y -ss $t -i /r/${file} -frames:v 1 /o/frame-$t.png; done`], { quiet: true, stdio: ["ignore", "pipe", "pipe"] });
+  return { egress: info, file, probe: JSON.parse(probe), volume: readFileSync(join(dir, "volume.txt"), "utf8").trim().split("\n") };
 }
 
 const [cmd, arg] = process.argv.slice(2);

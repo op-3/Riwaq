@@ -94,6 +94,17 @@ func serve(ctx context.Context, e *env.Reader) error {
 			Key: e.Required("LIVEKIT_KEY"), Secret: e.Required("LIVEKIT_SECRET")},
 			Name: "Built-in", Priority: 100, MaxPeople: e.Int("LIVEKIT_MAX_PEOPLE", 0), State: media.Active}
 	}
+	// Recording: Egress beside the built-in media server writes into a directory shared with Meet (RECORDINGS_DIR here,
+	// EGRESS_RECORDINGS_DIR inside Egress), and Meet moves each finished file into the organizer's Drive through
+	// Drive's private listener. Without both, recording is not offered.
+	recDir, egressDir := e.String("RECORDINGS_DIR", ""), e.String("EGRESS_RECORDINGS_DIR", "/recordings")
+	driveURL, driveSecret := e.String("DRIVE_INTERNAL_URL", ""), ""
+	if driveURL != "" {
+		driveSecret = e.Required("DRIVE_SECRET")
+	}
+	if b.server.ID != "" {
+		b.server.Records = recDir != ""
+	}
 	// The relay installed with Meet (coturn), for people whose networks block direct connections.
 	if t := e.String("TURN_URLS", ""); t != "" {
 		b.relayURLs, b.relaySecret = strings.Split(t, ","), e.Required("TURN_SECRET")
@@ -173,6 +184,11 @@ func serve(ctx context.Context, e *env.Reader) error {
 	rooms := &meetings.Rooms{Service: svc, Media: place, Relay: relays, Tickets: &live.Tickets{}, Log: slog.Default()}
 	svc.Rooms = rooms
 	place.Moved = rooms.ServerLost
+	if driveURL != "" && recDir != "" {
+		rooms.Recordings = &meetings.Recordings{Service: svc, Place: place, Drive: &meetings.Drive{URL: driveURL, Secret: driveSecret},
+			Dir: recDir, EgressDir: egressDir, Log: slog.Default()}
+		go rooms.Recordings.Run(ctx)
+	}
 	load := func(ctx context.Context) error { return loadMedia(ctx, db.New(pool), box, b, place, relays) }
 	if err := load(ctx); err != nil {
 		return err

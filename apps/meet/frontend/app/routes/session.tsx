@@ -1,7 +1,8 @@
 import { Link, useLoaderData, type ClientLoaderFunctionArgs } from "react-router";
 import { useI18n } from "@riwaq/i18n";
-import { Avatar, Button, Card, Icon, IconTile, StatTile, Table } from "@riwaq/ui";
-import { api, type Attended, type Past, type SessionChatLine } from "../lib/api";
+import { Avatar, Button, ButtonLink, Card, Icon, IconTile, StatTile, Table } from "@riwaq/ui";
+import { api, type Attended, type Past, type Recording, type SessionChatLine } from "../lib/api";
+import { RecordingState } from "./recordings";
 import { saveCsv } from "../lib/csv";
 import { clock, longDay } from "../lib/time";
 import { duration } from "./history";
@@ -11,11 +12,13 @@ export async function clientLoader({ params }: ClientLoaderFunctionArgs) {
     api.get<{ session: Past; people: Attended[] }>(`/sessions/${params.session}`),
     api.get<{ items: SessionChatLine[] }>(`/sessions/${params.session}/chat`),
   ]);
-  return { ...a, chat: chat.items };
+  // This meeting's recordings that the person may see, made in this session.
+  const recordings = (await api.get<{ items: Recording[] }>("/recordings", { meeting: a.session.meetingId })).items.filter((r) => r.sessionId === params.session);
+  return { ...a, chat: chat.items, recordings };
 }
 
 export default function Session() {
-  const { session: s, people, chat } = useLoaderData<typeof clientLoader>();
+  const { session: s, people, chat, recordings } = useLoaderData<typeof clientLoader>();
   const { t, lang } = useI18n();
   const started = new Date(s.started);
   const ended = s.ended ? new Date(s.ended) : null;
@@ -42,6 +45,21 @@ export default function Session() {
         </div>
         {everyone && people.length > 0 && <Button kind="secondary" icon="download" onClick={download}>{t("history.download")}</Button>}
       </header>
+      {recordings.length > 0 && (
+        <section aria-label={t("recs.title")} className="flex flex-col gap-8">
+          {recordings.map((r) => (
+            <div key={r.id} className="flex flex-wrap items-center gap-12 rounded-lg bg-surface px-20 py-14">
+              <IconTile icon="file-video" tone="blush" size={36} />
+              <div className="min-w-0 flex-1">
+                <p className="text-body font-medium">{t("recs.title")}{r.part > 1 && <> · {t("recs.part", { n: r.part })}</>}</p>
+                <p className="text-small text-muted">{r.durationMs ? duration(t, r.durationMs / 1000) : "—"}{r.startedBy && <> · <bdi>{t("recs.startedBy", { name: r.startedBy })}</bdi></>}</p>
+              </div>
+              <RecordingState r={r} />
+              {r.open && <ButtonLink kind="secondary" icon="external-link" to={r.open} external>{t("recs.openRecording")}</ButtonLink>}
+            </div>
+          ))}
+        </section>
+      )}
       {everyone && (
         <div className="grid gap-12 sm:grid-cols-2 lg:grid-cols-4">
           <StatTile label={t("history.cameTotal")} value={String(s.people)} />

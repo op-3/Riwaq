@@ -11,6 +11,7 @@ export default [
     route("meetings/:id/edit", "routes/schedule.tsx", { id: "edit" }),
     route("history", "routes/history.tsx"),
     route("history/:session", "routes/session.tsx"),
+    route("recordings", "routes/recordings.tsx"),
     route("settings", "routes/settings.tsx"),
     route("*", "routes/not-found.tsx"),
   ]),

@@ -26,6 +26,8 @@ type NodeConfig struct {
 	Priority  int // lower is tried first
 	MaxPeople int // capacity an administrator set from measurements; 0: no new meetings until it is set
 	State     string
+	// Records: Egress runs beside it and writes into Meet's recordings directory.
+	Records bool
 }
 
 // Health is what Meet last saw of a server.
@@ -51,6 +53,8 @@ type Placement struct {
 	mu    sync.Mutex
 	nodes map[string]*node
 	rooms map[string]string // room -> server ID
+	// recording: rooms that must go to a server that records, when they are placed
+	recording map[string]bool
 	// People is how many participants a new meeting is counted as, until the server reports its real number.
 	People int
 	// Moved is told about meetings whose server stopped answering or was put into maintenance.
@@ -59,7 +63,7 @@ type Placement struct {
 }
 
 func NewPlacement() *Placement {
-	return &Placement{nodes: map[string]*node{}, rooms: map[string]string{}, People: 2, Log: slog.Default()}
+	return &Placement{nodes: map[string]*node{}, rooms: map[string]string{}, recording: map[string]bool{}, People: 2, Log: slog.Default()}
 }
 
 // Set replaces the list of servers (after an administrator changed it). Health already known is kept.
@@ -91,10 +95,10 @@ func (p *Placement) usable(n *node, extra int) bool {
 	return n.cfg.State == Active && n.health.Up && n.cfg.MaxPeople > 0 && n.health.People+extra <= n.cfg.MaxPeople
 }
 
-func (p *Placement) pick() *node {
+func (p *Placement) pick(recording bool) *node {
 	var best *node
 	for _, n := range p.nodes {
-		if !p.usable(n, p.People) {
+		if !p.usable(n, p.People) || recording && !n.cfg.Records {
 			continue
 		}
 		if best == nil || n.cfg.Priority < best.cfg.Priority ||
@@ -108,7 +112,33 @@ func (p *Placement) pick() *node {
 func (p *Placement) Available() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.pick() != nil
+	return p.pick(false) != nil
+}
+
+// CanRecord reports whether a server that records could take a meeting now.
+func (p *Placement) CanRecord() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.pick(true) != nil
+}
+
+// HasRecorder reports whether any server records, whatever its state now: recording is offered at all.
+func (p *Placement) HasRecorder() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, n := range p.nodes {
+		if n.cfg.Records {
+			return true
+		}
+	}
+	return false
+}
+
+// ForRecording asks that the room, when it is placed, go to a server that records.
+func (p *Placement) ForRecording(room string) {
+	p.mu.Lock()
+	p.recording[room] = true
+	p.mu.Unlock()
 }
 
 func (p *Placement) Assign(room string) (live.Node, bool) {
@@ -119,7 +149,7 @@ func (p *Placement) Assign(room string) (live.Node, bool) {
 			return live.Node{ID: id, URL: n.cfg.URL}, true
 		}
 	}
-	n := p.pick()
+	n := p.pick(p.recording[room])
 	if n == nil {
 		return live.Node{}, false
 	}
@@ -188,6 +218,19 @@ func (p *Placement) Release(room string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	delete(p.rooms, room)
+	delete(p.recording, room)
+}
+
+// ServerByID is a server by its ID, and whether it records: a recording outlives its room while Egress finishes.
+func (p *Placement) ServerByID(id string) (s *Server, records, ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := p.nodes[id]
+	if n == nil {
+		return nil, false, false
+	}
+	c := n.cfg.Server
+	return &c, n.cfg.Records, true
 }
 
 func (p *Placement) Token(n live.Node, room string, g live.Grant) (string, error) {

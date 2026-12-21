@@ -19,6 +19,7 @@ type fakeMedia struct {
 	up       bool
 	gave     map[string]Node
 	suspects int
+	node     string // the server Assign gives; "": n1
 }
 
 func (f *fakeMedia) Available() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.up }
@@ -31,7 +32,11 @@ func (f *fakeMedia) Assign(room string) (Node, bool) {
 	if f.gave == nil {
 		f.gave = map[string]Node{}
 	}
-	f.gave[room] = Node{ID: "n1", URL: "wss://media.example.om"}
+	id := f.node
+	if id == "" {
+		id = "n1"
+	}
+	f.gave[room] = Node{ID: id, URL: "wss://media.example.om"}
 	return f.gave[room], true
 }
 func (f *fakeMedia) Token(n Node, room string, g Grant) (string, error) {

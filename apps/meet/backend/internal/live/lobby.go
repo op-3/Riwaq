@@ -255,6 +255,10 @@ func (r *Room) End(by, why string) {
 		r.cfg.Events.Ended(by, why)
 	}
 	r.endBreakouts(by, why)
+	if r.rec.view.State != "" {
+		r.cfg.Recorder.Stop(r, why)
+		r.rec = recording{}
+	}
 	for _, id := range slices.Clone(r.lobbyOrder) {
 		r.leaveLobby(r.lobby[id], "ended")
 	}

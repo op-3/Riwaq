@@ -81,7 +81,8 @@ type world struct {
 	client *http.Client // keeps a guest's cookies
 }
 
-func start(t *testing.T) *world {
+// start runs Meet against a fresh database; with, if given, adds to its meeting rooms (a media server, recording).
+func start(t *testing.T, with ...func(*meetings.Rooms, *media.Placement)) *world {
 	ctx := context.Background()
 	url := testkit.Postgres(t)
 	owner, err := pgxpool.New(ctx, url)
@@ -107,6 +108,7 @@ func start(t *testing.T) *world {
 	f.add("group", team, `{"id":"`+team+`","name":"Team","kind":"manual"}`)
 	f.add("membership", team, `{"groupId":"`+team+`","members":[{"userId":"`+noura+`"},{"userId":"`+omar+`"},{"userId":"`+salma+`"}]}`)
 	f.add("app", "meet", `{"id":"meet","state":"on","core":false,"url":"/meet/"}`)
+	f.add("app", "drive", `{"id":"drive","state":"on","core":false,"url":"/drive/"}`)
 	f.add("access", "meet", `{"appId":"meet","groups":[{"groupId":"`+team+`","allow":true}],"people":[]}`)
 	admin := httptest.NewServer(f)
 	t.Cleanup(admin.Close)
@@ -120,6 +122,9 @@ func start(t *testing.T) *world {
 	place := media.NewPlacement() // no media server: meetings of two connect directly
 	rooms := &meetings.Rooms{Service: svc, Media: place, Relay: &media.LiveRelays{}, Tickets: &live.Tickets{}, Log: slog.Default()}
 	svc.Rooms = rooms
+	for _, f := range with {
+		f(rooms, place)
+	}
 	w := &world{t: t, ctx: ctx, pool: pool}
 	srv := &Server{Directory: reader, Meetings: svc, Tickets: rooms.Tickets, Limits: &limit.Limiter{Off: true}, Ready: func(context.Context) error { return nil },
 		Visitor: func(r *http.Request) string { return r.Header.Get("X-Test-User") },

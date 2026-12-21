@@ -11,6 +11,7 @@ const NAV: { to: string; icon: IconName; key: string; end?: boolean }[] = [
   { to: "/", icon: "house", key: "home", end: true },
   { to: "/upcoming", icon: "calendar", key: "upcoming" },
   { to: "/history", icon: "history", key: "history" },
+  { to: "/recordings", icon: "file-video", key: "recordings" },
   { to: "/settings", icon: "settings", key: "settings" },
 ];
 

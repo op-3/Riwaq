@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useRevalidator } from "react-router";
+import { useRevalidator, useSearchParams } from "react-router";
 import { ApiError } from "@riwaq/api-client";
 import { useI18n } from "@riwaq/i18n";
 import { Button, Dialog, Field, Icon, Spinner, TextInput, useToast, cx } from "@riwaq/ui";
@@ -66,6 +66,16 @@ export function ActionsProvider({ children }: { children: ReactNode }) {
     const code = err instanceof ApiError ? err.code : "network";
     toast({ tone: "bad", text: t(`errors.${code}`) === `errors.${code}` ? t("errors.other") : t(`errors.${code}`) });
   }, [t, toast]);
+
+  // ?open=<id> opens that file, as from its folder: how Meet links to a recording. Drive decides whether the person
+  // may see it; one they may not is not found, the same as one that doesn't exist.
+  const [params, setParams] = useSearchParams();
+  const opening = params.get("open");
+  useEffect(() => {
+    if (!opening) return;
+    setParams((p) => { p.delete("open"); return p; }, { replace: true });
+    api.get<Item>(`/items/${opening}`).then((item) => setOpen({ kind: "preview", item, list: [item] }), fail);
+  }, [opening, setParams, fail]);
 
   const many = useCallback(async (path: string, body: object) => (await api.post<{ results: Result[] }>(path, body)).results, []);
 

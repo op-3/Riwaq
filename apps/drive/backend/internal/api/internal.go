@@ -11,9 +11,11 @@ import (
 	"riwaq/drive/internal/files"
 )
 
-// Internal serves Admin on the private listener, which the public proxy never reaches. Admin proves itself with the
-// secret Drive reads the directory with. It sees names, sizes and counts: there is nothing here that opens a file.
-func Internal(svc *files.Service, secret string) http.Handler {
+// Internal serves Admin, and Meet when it is installed, on the private listener, which the public proxy never
+// reaches. Admin proves itself with the secret Drive reads the directory with, and sees names, sizes and counts. Meet
+// proves itself with its own secret (meetSecret; none: refused) and keeps recordings in people's spaces (products.go).
+// Nothing here opens a file.
+func Internal(svc *files.Service, secret, meetSecret string, ready func() bool) http.Handler {
 	r := chi.NewRouter()
 	r.Use(httpx.Base)
 	r.NotFound(httpx.Handler(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound }))
@@ -33,5 +35,6 @@ func Internal(svc *files.Service, secret string) http.Handler {
 		httpx.JSON(w, http.StatusOK, report)
 		return nil
 	}))
+	meetRoutes(r, svc, meetSecret, ready)
 	return r
 }

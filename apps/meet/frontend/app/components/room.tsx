@@ -11,6 +11,7 @@ import type { LocalMedia } from "../lib/devices";
 import { AnnouncementCard, AssignBoard, BreakoutPanel, BreakoutPill, CreateBreakouts, InBreakout, RoomsOpen, roomName, type Announcement, type Breakouts, type Plan } from "./breakout";
 import { ChatPanel, FloatingReactions, HostControls, PollsPanel, ReactionBar, useCollab, type Rules } from "./collab";
 import { DeviceDialog, Preview, Video } from "./preview";
+import { RecordedNotice, RecordingPill, RecordingProblem, StartRecording, StopRecording, isProblem, mayRecord, type RecordingState } from "./recording";
 
 type Waiting = { id: string; name: string; guest: boolean; reason: "room" | "host"; since: number };
 type Panel = "people" | "info" | "chat" | "polls" | "host" | "breakouts";
@@ -54,6 +55,13 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   // How the current connection ends when the page changes rooms, and a ticket already in hand for the next one.
   const exit = useRef<{ move?: number; back?: boolean } | null>(null);
   const pending = useRef<string | null>(null);
+  // Recording: the room's, the dialog open, the notice to show, a problem to say, and whether this page asked for it.
+  const [rec, setRec] = useState<RecordingState>({ state: "" });
+  const [recDialog, setRecDialog] = useState<"start" | "stop" | null>(null);
+  const [recNotice, setRecNotice] = useState<{ by?: string } | null>(null);
+  const [recProblem, setRecProblem] = useState<string | null>(null);
+  const recAsked = useRef(false);
+  const recNow = useRef(rec);
 
   // To a breakout room: the ticket comes first, while still in the main room, which the server requires.
   const goTo = useCallback(async (n: number) => {
@@ -85,6 +93,24 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   const onMessage = useCallback((m: ServerMessage) => {
     if (handleCollab(m)) return;
     switch (m.t) {
+      case "welcome": {
+        // Joining while the meeting is recorded: told before anything else.
+        const x = (m.x as { recording?: RecordingState } | undefined)?.recording;
+        if (x) { recNow.current = x; setRec(x); if (x.state) setRecNotice({ by: x.by }); }
+        return;
+      }
+      case "recording": {
+        const x = m.x as RecordingState;
+        if (!recNow.current.state && x.state && !recAsked.current) setRecNotice({ by: x.by });
+        recNow.current = x;
+        setRec(x);
+        if (x.state) { setRecProblem(null); return; }
+        setRecNotice(null);
+        if (isProblem(m.reason)) setRecProblem(m.reason!);
+        else if (recAsked.current && m.reason === "stopped") toast({ tone: "ok", text: t("rec.stopped") });
+        recAsked.current = false;
+        return;
+      }
       case "muted":
         // Only ever off: the page turns its own microphone off, as asked or as the rules hold it.
         if (live.current.media.micOn) void live.current.toggle("mic");
@@ -122,6 +148,7 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
       case "locked": setLocked(Boolean(m.x)); return;
       case "notice": if (m.reason === "time_limit_soon") setNotice({ until: Number(m.x) }); return;
       case "refused":
+        if (m.id === "record") recAsked.current = false;
         if (m.reason === "full") toast({ tone: "bad", text: t("room.fullCantAdmit") });
         else if (m.reason === "not_host") toast({ tone: "bad", text: t("errors.forbidden") });
         else if (m.reason) toast({ tone: "bad", text: t(`collab.refused_${m.reason}`) });
@@ -192,6 +219,7 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
 
   const leave = () => { screen?.stop(); engine.current?.leave(); };
   const send = (m: object) => engine.current?.send(m);
+  const record = (on: boolean) => { recAsked.current = on; setRecDialog(null); setRecProblem(null); send({ t: "record", on }); };
 
   if (!s || s.status === "connecting") return <Dark><p className="text-body">{t("room.joining")}</p></Dark>;
   if (s.status === "waiting")
@@ -205,6 +233,7 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   const here = where ? bo?.rooms.find((r) => r.n === where) : undefined;
   const openBreakouts = (plan: Plan) => { setCreating(false); setAssigning(null); send({ t: "breakout_open", breakout: plan }); setPanel("breakouts"); };
   const micHeld = !runs && !collab.rules.unmute && !mayUnmute && !media.micOn;
+  const recordable = where === 0 && mayRecord(door, runs);
   const openPanel = (p: Panel) => {
     setPanel((x) => (x === p ? null : p));
     if (p === "chat") collab.clearUnread();
@@ -213,13 +242,14 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   return (
     <div className="flex h-dvh flex-col bg-ink text-on-dark">
       <TopBar door={door} s={s} locked={locked}
-        pill={bo && (where ? <BreakoutPill label={roomName(t, { n: where, name: here?.name })} closes={bo.closes} /> : runs && <BreakoutPill label={t("breakout.title")} closes={bo.closes} />)} />
+        pill={<><RecordingPill rec={rec} />{bo && (where ? <BreakoutPill label={roomName(t, { n: where, name: here?.name })} closes={bo.closes} /> : runs && <BreakoutPill label={t("breakout.title")} closes={bo.closes} />)}</>} />
       <Banners s={s} notice={notice} />
       <div className="flex min-h-0 flex-1 gap-12 px-12">
         <div className="relative flex min-w-0 flex-1">
           <Stage s={s} media={media} mirror={mirror} screen={screen} speakerId={media.speakerId} />
           <FloatingReactions list={collab.floating} />
           <div className="pointer-events-none absolute inset-x-0 top-8 z-10 flex flex-col items-center gap-8 px-8 [&>*]:pointer-events-auto">
+            {recProblem && <RecordingProblem reason={recProblem} onClose={() => setRecProblem(null)} onRetry={recordable && !rec.state ? () => setRecDialog("start") : undefined} />}
             {where > 0 && <InBreakout name={roomName(t, { n: where, name: here?.name })} mayReturn={!!bo?.canReturn || runs}
               onHelp={() => send({ t: "help" })} onBack={() => backToMain(false)} />}
             {where === 0 && bo && !runs && (mine > 0 || bo.choose) && <RoomsOpen bo={bo} mine={mine} onJoin={(n) => void goTo(n)} />}
@@ -246,7 +276,11 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
         onMic={() => void toggle("mic")} onCam={() => void toggle("cam")} onShare={() => void share()} onDevices={() => setDevicesOpen(true)}
         onReact={() => setReacting((r) => !r)} onHand={() => send({ t: "hand", on: !self?.hand })}
         onPanel={openPanel} onLeave={leave} onEnd={() => setEnding(true)}
-        onBreakouts={runs && where === 0 ? () => (bo ? setPanel("breakouts") : setCreating(true)) : undefined} title={where ? roomName(t, { n: where, name: here?.name }) : undefined} />
+        onBreakouts={runs && where === 0 ? () => (bo ? setPanel("breakouts") : setCreating(true)) : undefined} title={where ? roomName(t, { n: where, name: here?.name }) : undefined}
+        recording={!!rec.state} onRecord={recordable ? () => setRecDialog(rec.state ? "stop" : "start") : undefined} />
+      {recDialog === "start" && <StartRecording door={door} onClose={() => setRecDialog(null)} onStart={() => record(true)} />}
+      {recDialog === "stop" && <StopRecording rec={rec} onClose={() => setRecDialog(null)} onStop={() => record(false)} />}
+      {recNotice && !recDialog && <RecordedNotice by={recNotice.by} onClose={() => setRecNotice(null)} onLeave={() => { setRecNotice(null); leave(); }} />}
       {creating && <CreateBreakouts people={s.peers} onClose={() => setCreating(false)} onOpen={openBreakouts}
         onAssign={(count, minutes, canReturn) => { setCreating(false); setAssigning({ count, minutes, canReturn }); }} />}
       {asked !== null && (
@@ -400,11 +434,12 @@ function Sound({ track, speakerId }: { track?: MediaStreamTrack | null; speakerI
   return <audio ref={ref} autoPlay />;
 }
 
-function Toolbar({ door, media, screen, runs, panel, people, waiting, rules, micHeld, hand, reacting, unread, newPoll, onMic, onCam, onShare, onDevices, onReact, onHand, onPanel, onLeave, onEnd, onBreakouts, title }: {
+function Toolbar({ door, media, screen, runs, panel, people, waiting, rules, micHeld, hand, reacting, unread, newPoll, onMic, onCam, onShare, onDevices, onReact, onHand, onPanel, onLeave, onEnd, onBreakouts, title, recording, onRecord }: {
   door: Door; media: LocalMedia; screen: boolean; runs: boolean; panel: Panel | null; people: number; waiting: number;
   rules: Rules; micHeld: boolean; hand: boolean; reacting: boolean; unread: number; newPoll: boolean;
   onMic: () => void; onCam: () => void; onShare: () => void; onDevices: () => void; onReact: () => void; onHand: () => void;
   onPanel: (p: Panel) => void; onLeave: () => void; onEnd: () => void; onBreakouts?: () => void; title?: string;
+  recording: boolean; onRecord?: () => void;
 }) {
   const { t, lang } = useI18n();
   const [now, setNow] = useState(new Date());
@@ -450,6 +485,7 @@ function Toolbar({ door, media, screen, runs, panel, people, waiting, rules, mic
           items={[
             { label: t("collab.polls"), icon: "vote", onSelect: () => onPanel("polls") },
             ...(onBreakouts ? [{ label: t("breakout.title"), icon: "split" as IconName, onSelect: onBreakouts }] : []),
+            ...(onRecord ? [{ label: t(recording ? "rec.stop" : "rec.record"), icon: (recording ? "square" : "circle-dot") as IconName, onSelect: onRecord }] : []),
             { label: t("devices.settings"), icon: "settings", onSelect: onDevices },
           ]} />
         {runs ? (

@@ -100,6 +100,10 @@ type Config struct {
 	// Closed is called once, from the room's goroutine, when the last person has gone.
 	Closed func()
 	// The meeting's limits and rules: 0 means none.
+	// Recorder records the meeting on its media server; nil: recording is not available. MayRecord is who may start
+	// or stop it (the organization's policy and the meeting's settings).
+	Recorder  Recorder
+	MayRecord func(Identity) bool
 	// Child is the number of a breakout room, made by the meeting's own room; 0 for the meeting's own room.
 	Child int
 	// A breakout room's: Help tells the meeting's hosts that someone in it asks for one of them; Breakouts is the
@@ -216,6 +220,7 @@ type Room struct {
 	pollSeq int
 	bo      *breakouts
 	boView  *out // a breakout room's: the meeting's rooms as they are now
+	rec     recording
 }
 
 func NewRoom(cfg Config) *Room {
@@ -328,6 +333,9 @@ func (r *Room) run() {
 func (r *Room) started() bool { return r.mode.Epoch > 0 }
 
 func (r *Room) close() {
+	if r.rec.view.State != "" {
+		r.cfg.Recorder.Stop(r, "ended")
+	}
 	if r.node != nil {
 		r.cfg.Media.Release(r.cfg.ID)
 	}
@@ -553,6 +561,7 @@ func (r *Room) reconsider(why string) bool {
 	for _, p := range r.peers {
 		r.welcome(p)
 	}
+	r.followRecording()
 	return true
 }
 
@@ -614,7 +623,7 @@ func (r *Room) handle(p *Peer, m *In) {
 		r.send(p, out{T: "pong"})
 	default:
 		// An unknown message changes nothing.
-		if !r.moderate(p, m) && !r.breakout(p, m) {
+		if !r.moderate(p, m) && !r.breakout(p, m) && !r.record(p, m) {
 			r.collaborate(p, m)
 		}
 	}

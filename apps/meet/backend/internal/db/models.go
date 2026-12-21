@@ -143,6 +143,33 @@ type Preference struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+type Recording struct {
+	ID          uuid.UUID  `json:"id"`
+	MeetingID   uuid.UUID  `json:"meetingId"`
+	SessionID   *uuid.UUID `json:"sessionId"`
+	Part        int32      `json:"part"`
+	OwnerID     uuid.UUID  `json:"ownerId"`
+	StartedBy   *uuid.UUID `json:"startedBy"`
+	Title       string     `json:"title"`
+	State       string     `json:"state"`
+	Reason      string     `json:"reason"`
+	ServerID    string     `json:"serverId"`
+	Room        string     `json:"room"`
+	EgressID    string     `json:"egressId"`
+	File        string     `json:"file"`
+	Size        *int64     `json:"size"`
+	DurationMs  *int64     `json:"durationMs"`
+	DriveUpload *uuid.UUID `json:"driveUpload"`
+	DriveItem   *uuid.UUID `json:"driveItem"`
+	DriveLink   string     `json:"driveLink"`
+	StartedAt   time.Time  `json:"startedAt"`
+	EndedAt     *time.Time `json:"endedAt"`
+	SavedAt     *time.Time `json:"savedAt"`
+	Tries       int32      `json:"tries"`
+	NextTry     *time.Time `json:"nextTry"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
+}
+
 type Relay struct {
 	ID        uuid.UUID `json:"id"`
 	Name      string    `json:"name"`

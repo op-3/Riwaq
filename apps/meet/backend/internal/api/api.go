@@ -118,6 +118,10 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/history", s.do(s.history))
 			r.Get("/sessions/{id}", s.do(s.session))
 			r.Get("/sessions/{id}/chat", s.do(s.sessionChat))
+			r.Get("/recordings", s.do(s.recordings))
+			r.Get("/meetings/{id}/recording-space", s.do(s.recordingSpace))
+			r.Delete("/recordings/{id}", s.do(s.deleteRecording))
+			r.Post("/recordings/{id}/retry", s.do(s.retryRecording))
 		})
 	})
 	return r
@@ -552,6 +556,62 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, actor uuid.UUID
 		return err
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": list})
+	return nil
+}
+
+// recordings lists the recordings the person may see, of one meeting (?meeting=) or all.
+func (s *Server) recordings(w http.ResponseWriter, r *http.Request, actor uuid.UUID) error {
+	var meeting *uuid.UUID
+	if m := r.URL.Query().Get("meeting"); m != "" {
+		id, err := uuid.Parse(m)
+		if err != nil {
+			return httpx.Invalid(map[string]string{"meeting": "invalid"})
+		}
+		meeting = &id
+	}
+	items, err := s.Meetings.RecordingsFor(r.Context(), actor, meeting)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+	return nil
+}
+
+func (s *Server) recordingSpace(w http.ResponseWriter, r *http.Request, actor uuid.UUID) error {
+	id, err := idParam(r, "id")
+	if err != nil {
+		return err
+	}
+	v, err := s.Meetings.SpaceForRecording(r.Context(), actor, id)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, v)
+	return nil
+}
+
+func (s *Server) deleteRecording(w http.ResponseWriter, r *http.Request, actor uuid.UUID) error {
+	id, err := idParam(r, "id")
+	if err != nil {
+		return err
+	}
+	if err := s.Meetings.DeleteRecording(r.Context(), actor, id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Server) retryRecording(w http.ResponseWriter, r *http.Request, actor uuid.UUID) error {
+	id, err := idParam(r, "id")
+	if err != nil {
+		return err
+	}
+	v, err := s.Meetings.RetryRecording(r.Context(), actor, id)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, v)
 	return nil
 }
 

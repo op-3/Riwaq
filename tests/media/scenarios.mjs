@@ -38,6 +38,7 @@ export const scenarios = {
   "direct-2-screen": { about: "Direct: one person shares a screen as well as the camera", seconds: 50, people: [{ slot: "r1", net: home, page: "screen=1" }, { slot: "r2", net: home }] },
   "sfu-4-screen": { about: "Server: one person shares a screen, four people on home networks", seconds: 60, room: { mode: "sfu" }, people: [{ slot: "r1", net: home, page: "screen=1" }, ...people(3, home, 2)] },
   "host-4-screen": { about: "Host device: a member shares a screen", seconds: 60, room: { allowed: "direct,host" }, people: [{ slot: "u1" }, { slot: "r1", net: home, page: "screen=1" }, ...people(2, home, 2)] },
+  "record-3-screen": { about: "Recording: three people, one shares a screen; recording asked at 10 s, stopped at 80 s (Egress takes a while to start)", seconds: 90, people: [{ slot: "r1", net: home, page: "screen=1" }, ...people(2, home, 2)], events: [{ at: 10, record: "start" }, { at: 80, record: "stop" }] },
   "direct-firefox": { about: "Direct: Chromium and Firefox", seconds: 45, people: [{ slot: "r1", net: good }, { slot: "r2", net: good, browser: "firefox" }] },
   "sfu-firefox": { about: "Server: two Chromium and one Firefox", seconds: 50, room: { mode: "sfu" }, people: [...people(2), { slot: "r3", net: good, browser: "firefox" }] },
 };

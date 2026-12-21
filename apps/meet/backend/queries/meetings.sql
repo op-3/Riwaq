@@ -173,3 +173,67 @@ VALUES (@session_id, @user_id, @guest_id, @name, @text, @sent_at);
 
 -- name: SessionChat :many
 SELECT * FROM chat_messages WHERE session_id = @session_id ORDER BY sent_at, id;
+
+-- name: AddRecording :one
+INSERT INTO recordings (meeting_id, session_id, part, owner_id, started_by, title, server_id, room, file, started_at)
+VALUES (@meeting_id, @session_id, @part, @owner_id, @started_by, @title, @server_id, @room, @file, @started_at) RETURNING *;
+
+-- name: GetRecording :one
+SELECT * FROM recordings WHERE id = $1;
+
+-- name: RecordingStarted :exec
+UPDATE recordings SET egress_id = @egress_id, updated_at = now() WHERE id = @id;
+
+-- name: SetRecordingState :one
+UPDATE recordings SET state = @state, reason = @reason, ended_at = coalesce(ended_at, sqlc.narg(ended_at)),
+  size = coalesce(sqlc.narg(size), size), duration_ms = coalesce(sqlc.narg(duration_ms), duration_ms),
+  next_try = sqlc.narg(next_try), updated_at = now()
+WHERE id = @id RETURNING *;
+
+-- name: ActiveRecordings :many
+SELECT * FROM recordings WHERE state IN ('starting', 'recording') ORDER BY started_at;
+
+-- name: RecordingsToSave :many
+SELECT * FROM recordings WHERE state = 'processing' AND (next_try IS NULL OR next_try <= now()) ORDER BY started_at LIMIT 5;
+
+-- name: RecordingUpload :exec
+UPDATE recordings SET drive_upload = @drive_upload, updated_at = now() WHERE id = @id;
+
+-- name: RecordingTried :exec
+UPDATE recordings SET tries = tries + 1, next_try = @next_try, reason = @reason, updated_at = now() WHERE id = @id;
+
+-- name: RecordingSaved :one
+UPDATE recordings SET state = 'completed', reason = '', drive_item = @drive_item, drive_link = @drive_link, saved_at = now(), next_try = NULL, updated_at = now()
+WHERE id = @id RETURNING *;
+
+-- name: RecordingsFor :many
+-- The recordings a person may see under the organization's rule (access): their own meetings' always; with
+-- "meeting" those of meetings they were invited to or came to; with "organization" every one.
+SELECT r.* FROM recordings r JOIN meetings m ON m.id = r.meeting_id
+WHERE r.state <> 'deleted' AND (sqlc.narg(only_meeting)::uuid IS NULL OR r.meeting_id = sqlc.narg(only_meeting)) AND (
+  m.organizer_id = @user_id
+  OR @access::text = 'organization'
+  OR @access::text = 'meeting' AND (
+    EXISTS (SELECT 1 FROM invitees i WHERE i.meeting_id = m.id AND i.user_id = @user_id)
+    OR EXISTS (SELECT 1 FROM attendance a JOIN sessions s ON s.id = a.session_id WHERE s.meeting_id = m.id AND a.user_id = @user_id)))
+ORDER BY r.started_at DESC LIMIT 200;
+
+-- name: RecordingViewers :many
+-- Everyone in the organization who was invited to the meeting or came to it.
+SELECT i.user_id::uuid FROM invitees i WHERE i.meeting_id = @meeting_id AND i.user_id IS NOT NULL
+UNION
+SELECT a.user_id::uuid FROM attendance a JOIN sessions s ON s.id = a.session_id WHERE s.meeting_id = @meeting_id AND a.user_id IS NOT NULL;
+
+-- name: RecordingsPastKeeping :many
+SELECT * FROM recordings WHERE state IN ('completed', 'failed') AND started_at < @before ORDER BY started_at LIMIT 50;
+
+-- name: FailedFilesToForget :many
+SELECT * FROM recordings WHERE state = 'failed' AND file <> '' AND updated_at < @before LIMIT 50;
+
+-- name: ForgetRecordingFile :exec
+UPDATE recordings SET file = '', updated_at = now() WHERE id = $1;
+
+-- name: RecordingRate :one
+-- Bytes a second of this installation's saved recordings, to say about how many hours of space are left.
+SELECT coalesce(sum(size), 0)::bigint AS bytes, coalesce(sum(duration_ms), 0)::bigint AS ms
+FROM recordings WHERE state IN ('completed', 'deleted') AND size > 0 AND duration_ms > 0;

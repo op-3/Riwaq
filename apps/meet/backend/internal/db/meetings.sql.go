@@ -12,6 +12,55 @@ import (
 	"github.com/google/uuid"
 )
 
+const activeRecordings = `-- name: ActiveRecordings :many
+SELECT id, meeting_id, session_id, part, owner_id, started_by, title, state, reason, server_id, room, egress_id, file, size, duration_ms, drive_upload, drive_item, drive_link, started_at, ended_at, saved_at, tries, next_try, updated_at FROM recordings WHERE state IN ('starting', 'recording') ORDER BY started_at
+`
+
+func (q *Queries) ActiveRecordings(ctx context.Context) ([]Recording, error) {
+	rows, err := q.db.Query(ctx, activeRecordings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Recording{}
+	for rows.Next() {
+		var i Recording
+		if err := rows.Scan(
+			&i.ID,
+			&i.MeetingID,
+			&i.SessionID,
+			&i.Part,
+			&i.OwnerID,
+			&i.StartedBy,
+			&i.Title,
+			&i.State,
+			&i.Reason,
+			&i.ServerID,
+			&i.Room,
+			&i.EgressID,
+			&i.File,
+			&i.Size,
+			&i.DurationMs,
+			&i.DriveUpload,
+			&i.DriveItem,
+			&i.DriveLink,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.SavedAt,
+			&i.Tries,
+			&i.NextTry,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const addChat = `-- name: AddChat :exec
 INSERT INTO chat_messages (session_id, user_id, guest_id, name, text, sent_at)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -65,6 +114,67 @@ func (q *Queries) AddInvitee(ctx context.Context, arg AddInviteeParams) (Invitee
 		&i.Role,
 		&i.Response,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const addRecording = `-- name: AddRecording :one
+INSERT INTO recordings (meeting_id, session_id, part, owner_id, started_by, title, server_id, room, file, started_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, meeting_id, session_id, part, owner_id, started_by, title, state, reason, server_id, room, egress_id, file, size, duration_ms, drive_upload, drive_item, drive_link, started_at, ended_at, saved_at, tries, next_try, updated_at
+`
+
+type AddRecordingParams struct {
+	MeetingID uuid.UUID  `json:"meetingId"`
+	SessionID *uuid.UUID `json:"sessionId"`
+	Part      int32      `json:"part"`
+	OwnerID   uuid.UUID  `json:"ownerId"`
+	StartedBy *uuid.UUID `json:"startedBy"`
+	Title     string     `json:"title"`
+	ServerID  string     `json:"serverId"`
+	Room      string     `json:"room"`
+	File      string     `json:"file"`
+	StartedAt time.Time  `json:"startedAt"`
+}
+
+func (q *Queries) AddRecording(ctx context.Context, arg AddRecordingParams) (Recording, error) {
+	row := q.db.QueryRow(ctx, addRecording,
+		arg.MeetingID,
+		arg.SessionID,
+		arg.Part,
+		arg.OwnerID,
+		arg.StartedBy,
+		arg.Title,
+		arg.ServerID,
+		arg.Room,
+		arg.File,
+		arg.StartedAt,
+	)
+	var i Recording
+	err := row.Scan(
+		&i.ID,
+		&i.MeetingID,
+		&i.SessionID,
+		&i.Part,
+		&i.OwnerID,
+		&i.StartedBy,
+		&i.Title,
+		&i.State,
+		&i.Reason,
+		&i.ServerID,
+		&i.Room,
+		&i.EgressID,
+		&i.File,
+		&i.Size,
+		&i.DurationMs,
+		&i.DriveUpload,
+		&i.DriveItem,
+		&i.DriveLink,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.SavedAt,
+		&i.Tries,
+		&i.NextTry,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -355,6 +465,55 @@ func (q *Queries) EndSession(ctx context.Context, arg EndSessionParams) error {
 	return err
 }
 
+const failedFilesToForget = `-- name: FailedFilesToForget :many
+SELECT id, meeting_id, session_id, part, owner_id, started_by, title, state, reason, server_id, room, egress_id, file, size, duration_ms, drive_upload, drive_item, drive_link, started_at, ended_at, saved_at, tries, next_try, updated_at FROM recordings WHERE state = 'failed' AND file <> '' AND updated_at < $1 LIMIT 50
+`
+
+func (q *Queries) FailedFilesToForget(ctx context.Context, before time.Time) ([]Recording, error) {
+	rows, err := q.db.Query(ctx, failedFilesToForget, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Recording{}
+	for rows.Next() {
+		var i Recording
+		if err := rows.Scan(
+			&i.ID,
+			&i.MeetingID,
+			&i.SessionID,
+			&i.Part,
+			&i.OwnerID,
+			&i.StartedBy,
+			&i.Title,
+			&i.State,
+			&i.Reason,
+			&i.ServerID,
+			&i.Room,
+			&i.EgressID,
+			&i.File,
+			&i.Size,
+			&i.DurationMs,
+			&i.DriveUpload,
+			&i.DriveItem,
+			&i.DriveLink,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.SavedAt,
+			&i.Tries,
+			&i.NextTry,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const forgetGuests = `-- name: ForgetGuests :execrows
 DELETE FROM guests WHERE expires_at < now() - interval '1 day'
 `
@@ -365,6 +524,15 @@ func (q *Queries) ForgetGuests(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const forgetRecordingFile = `-- name: ForgetRecordingFile :exec
+UPDATE recordings SET file = '', updated_at = now() WHERE id = $1
+`
+
+func (q *Queries) ForgetRecordingFile(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, forgetRecordingFile, id)
+	return err
 }
 
 const getMeeting = `-- name: GetMeeting :one
@@ -436,6 +604,42 @@ func (q *Queries) GetPreferences(ctx context.Context, userID uuid.UUID) ([]byte,
 	var data []byte
 	err := row.Scan(&data)
 	return data, err
+}
+
+const getRecording = `-- name: GetRecording :one
+SELECT id, meeting_id, session_id, part, owner_id, started_by, title, state, reason, server_id, room, egress_id, file, size, duration_ms, drive_upload, drive_item, drive_link, started_at, ended_at, saved_at, tries, next_try, updated_at FROM recordings WHERE id = $1
+`
+
+func (q *Queries) GetRecording(ctx context.Context, id uuid.UUID) (Recording, error) {
+	row := q.db.QueryRow(ctx, getRecording, id)
+	var i Recording
+	err := row.Scan(
+		&i.ID,
+		&i.MeetingID,
+		&i.SessionID,
+		&i.Part,
+		&i.OwnerID,
+		&i.StartedBy,
+		&i.Title,
+		&i.State,
+		&i.Reason,
+		&i.ServerID,
+		&i.Room,
+		&i.EgressID,
+		&i.File,
+		&i.Size,
+		&i.DurationMs,
+		&i.DriveUpload,
+		&i.DriveItem,
+		&i.DriveLink,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.SavedAt,
+		&i.Tries,
+		&i.NextTry,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const getSession = `-- name: GetSession :one
@@ -923,6 +1127,299 @@ func (q *Queries) QueueMail(ctx context.Context, arg QueueMailParams) error {
 	return err
 }
 
+const recordingRate = `-- name: RecordingRate :one
+SELECT coalesce(sum(size), 0)::bigint AS bytes, coalesce(sum(duration_ms), 0)::bigint AS ms
+FROM recordings WHERE state IN ('completed', 'deleted') AND size > 0 AND duration_ms > 0
+`
+
+type RecordingRateRow struct {
+	Bytes int64 `json:"bytes"`
+	Ms    int64 `json:"ms"`
+}
+
+// Bytes a second of this installation's saved recordings, to say about how many hours of space are left.
+func (q *Queries) RecordingRate(ctx context.Context) (RecordingRateRow, error) {
+	row := q.db.QueryRow(ctx, recordingRate)
+	var i RecordingRateRow
+	err := row.Scan(&i.Bytes, &i.Ms)
+	return i, err
+}
+
+const recordingSaved = `-- name: RecordingSaved :one
+UPDATE recordings SET state = 'completed', reason = '', drive_item = $1, drive_link = $2, saved_at = now(), next_try = NULL, updated_at = now()
+WHERE id = $3 RETURNING id, meeting_id, session_id, part, owner_id, started_by, title, state, reason, server_id, room, egress_id, file, size, duration_ms, drive_upload, drive_item, drive_link, started_at, ended_at, saved_at, tries, next_try, updated_at
+`
+
+type RecordingSavedParams struct {
+	DriveItem *uuid.UUID `json:"driveItem"`
+	DriveLink string     `json:"driveLink"`
+	ID        uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) RecordingSaved(ctx context.Context, arg RecordingSavedParams) (Recording, error) {
+	row := q.db.QueryRow(ctx, recordingSaved, arg.DriveItem, arg.DriveLink, arg.ID)
+	var i Recording
+	err := row.Scan(
+		&i.ID,
+		&i.MeetingID,
+		&i.SessionID,
+		&i.Part,
+		&i.OwnerID,
+		&i.StartedBy,
+		&i.Title,
+		&i.State,
+		&i.Reason,
+		&i.ServerID,
+		&i.Room,
+		&i.EgressID,
+		&i.File,
+		&i.Size,
+		&i.DurationMs,
+		&i.DriveUpload,
+		&i.DriveItem,
+		&i.DriveLink,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.SavedAt,
+		&i.Tries,
+		&i.NextTry,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const recordingStarted = `-- name: RecordingStarted :exec
+UPDATE recordings SET egress_id = $1, updated_at = now() WHERE id = $2
+`
+
+type RecordingStartedParams struct {
+	EgressID string    `json:"egressId"`
+	ID       uuid.UUID `json:"id"`
+}
+
+func (q *Queries) RecordingStarted(ctx context.Context, arg RecordingStartedParams) error {
+	_, err := q.db.Exec(ctx, recordingStarted, arg.EgressID, arg.ID)
+	return err
+}
+
+const recordingTried = `-- name: RecordingTried :exec
+UPDATE recordings SET tries = tries + 1, next_try = $1, reason = $2, updated_at = now() WHERE id = $3
+`
+
+type RecordingTriedParams struct {
+	NextTry *time.Time `json:"nextTry"`
+	Reason  string     `json:"reason"`
+	ID      uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) RecordingTried(ctx context.Context, arg RecordingTriedParams) error {
+	_, err := q.db.Exec(ctx, recordingTried, arg.NextTry, arg.Reason, arg.ID)
+	return err
+}
+
+const recordingUpload = `-- name: RecordingUpload :exec
+UPDATE recordings SET drive_upload = $1, updated_at = now() WHERE id = $2
+`
+
+type RecordingUploadParams struct {
+	DriveUpload *uuid.UUID `json:"driveUpload"`
+	ID          uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) RecordingUpload(ctx context.Context, arg RecordingUploadParams) error {
+	_, err := q.db.Exec(ctx, recordingUpload, arg.DriveUpload, arg.ID)
+	return err
+}
+
+const recordingViewers = `-- name: RecordingViewers :many
+SELECT i.user_id::uuid FROM invitees i WHERE i.meeting_id = $1 AND i.user_id IS NOT NULL
+UNION
+SELECT a.user_id::uuid FROM attendance a JOIN sessions s ON s.id = a.session_id WHERE s.meeting_id = $1 AND a.user_id IS NOT NULL
+`
+
+// Everyone in the organization who was invited to the meeting or came to it.
+func (q *Queries) RecordingViewers(ctx context.Context, meetingID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, recordingViewers, meetingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var i_user_id uuid.UUID
+		if err := rows.Scan(&i_user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, i_user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordingsFor = `-- name: RecordingsFor :many
+SELECT r.id, r.meeting_id, r.session_id, r.part, r.owner_id, r.started_by, r.title, r.state, r.reason, r.server_id, r.room, r.egress_id, r.file, r.size, r.duration_ms, r.drive_upload, r.drive_item, r.drive_link, r.started_at, r.ended_at, r.saved_at, r.tries, r.next_try, r.updated_at FROM recordings r JOIN meetings m ON m.id = r.meeting_id
+WHERE r.state <> 'deleted' AND ($1::uuid IS NULL OR r.meeting_id = $1) AND (
+  m.organizer_id = $2
+  OR $3::text = 'organization'
+  OR $3::text = 'meeting' AND (
+    EXISTS (SELECT 1 FROM invitees i WHERE i.meeting_id = m.id AND i.user_id = $2)
+    OR EXISTS (SELECT 1 FROM attendance a JOIN sessions s ON s.id = a.session_id WHERE s.meeting_id = m.id AND a.user_id = $2)))
+ORDER BY r.started_at DESC LIMIT 200
+`
+
+type RecordingsForParams struct {
+	OnlyMeeting *uuid.UUID `json:"onlyMeeting"`
+	UserID      uuid.UUID  `json:"userId"`
+	Access      string     `json:"access"`
+}
+
+// The recordings a person may see under the organization's rule (access): their own meetings' always; with
+// "meeting" those of meetings they were invited to or came to; with "organization" every one.
+func (q *Queries) RecordingsFor(ctx context.Context, arg RecordingsForParams) ([]Recording, error) {
+	rows, err := q.db.Query(ctx, recordingsFor, arg.OnlyMeeting, arg.UserID, arg.Access)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Recording{}
+	for rows.Next() {
+		var i Recording
+		if err := rows.Scan(
+			&i.ID,
+			&i.MeetingID,
+			&i.SessionID,
+			&i.Part,
+			&i.OwnerID,
+			&i.StartedBy,
+			&i.Title,
+			&i.State,
+			&i.Reason,
+			&i.ServerID,
+			&i.Room,
+			&i.EgressID,
+			&i.File,
+			&i.Size,
+			&i.DurationMs,
+			&i.DriveUpload,
+			&i.DriveItem,
+			&i.DriveLink,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.SavedAt,
+			&i.Tries,
+			&i.NextTry,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordingsPastKeeping = `-- name: RecordingsPastKeeping :many
+SELECT id, meeting_id, session_id, part, owner_id, started_by, title, state, reason, server_id, room, egress_id, file, size, duration_ms, drive_upload, drive_item, drive_link, started_at, ended_at, saved_at, tries, next_try, updated_at FROM recordings WHERE state IN ('completed', 'failed') AND started_at < $1 ORDER BY started_at LIMIT 50
+`
+
+func (q *Queries) RecordingsPastKeeping(ctx context.Context, before time.Time) ([]Recording, error) {
+	rows, err := q.db.Query(ctx, recordingsPastKeeping, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Recording{}
+	for rows.Next() {
+		var i Recording
+		if err := rows.Scan(
+			&i.ID,
+			&i.MeetingID,
+			&i.SessionID,
+			&i.Part,
+			&i.OwnerID,
+			&i.StartedBy,
+			&i.Title,
+			&i.State,
+			&i.Reason,
+			&i.ServerID,
+			&i.Room,
+			&i.EgressID,
+			&i.File,
+			&i.Size,
+			&i.DurationMs,
+			&i.DriveUpload,
+			&i.DriveItem,
+			&i.DriveLink,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.SavedAt,
+			&i.Tries,
+			&i.NextTry,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordingsToSave = `-- name: RecordingsToSave :many
+SELECT id, meeting_id, session_id, part, owner_id, started_by, title, state, reason, server_id, room, egress_id, file, size, duration_ms, drive_upload, drive_item, drive_link, started_at, ended_at, saved_at, tries, next_try, updated_at FROM recordings WHERE state = 'processing' AND (next_try IS NULL OR next_try <= now()) ORDER BY started_at LIMIT 5
+`
+
+func (q *Queries) RecordingsToSave(ctx context.Context) ([]Recording, error) {
+	rows, err := q.db.Query(ctx, recordingsToSave)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Recording{}
+	for rows.Next() {
+		var i Recording
+		if err := rows.Scan(
+			&i.ID,
+			&i.MeetingID,
+			&i.SessionID,
+			&i.Part,
+			&i.OwnerID,
+			&i.StartedBy,
+			&i.Title,
+			&i.State,
+			&i.Reason,
+			&i.ServerID,
+			&i.Room,
+			&i.EgressID,
+			&i.File,
+			&i.Size,
+			&i.DurationMs,
+			&i.DriveUpload,
+			&i.DriveItem,
+			&i.DriveLink,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.SavedAt,
+			&i.Tries,
+			&i.NextTry,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const removeInvitee = `-- name: RemoveInvitee :exec
 DELETE FROM invitees WHERE id = $1
 `
@@ -1129,6 +1626,63 @@ type SetPeakParams struct {
 func (q *Queries) SetPeak(ctx context.Context, arg SetPeakParams) error {
 	_, err := q.db.Exec(ctx, setPeak, arg.Peak, arg.ID)
 	return err
+}
+
+const setRecordingState = `-- name: SetRecordingState :one
+UPDATE recordings SET state = $1, reason = $2, ended_at = coalesce(ended_at, $3),
+  size = coalesce($4, size), duration_ms = coalesce($5, duration_ms),
+  next_try = $6, updated_at = now()
+WHERE id = $7 RETURNING id, meeting_id, session_id, part, owner_id, started_by, title, state, reason, server_id, room, egress_id, file, size, duration_ms, drive_upload, drive_item, drive_link, started_at, ended_at, saved_at, tries, next_try, updated_at
+`
+
+type SetRecordingStateParams struct {
+	State      string     `json:"state"`
+	Reason     string     `json:"reason"`
+	EndedAt    *time.Time `json:"endedAt"`
+	Size       *int64     `json:"size"`
+	DurationMs *int64     `json:"durationMs"`
+	NextTry    *time.Time `json:"nextTry"`
+	ID         uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) SetRecordingState(ctx context.Context, arg SetRecordingStateParams) (Recording, error) {
+	row := q.db.QueryRow(ctx, setRecordingState,
+		arg.State,
+		arg.Reason,
+		arg.EndedAt,
+		arg.Size,
+		arg.DurationMs,
+		arg.NextTry,
+		arg.ID,
+	)
+	var i Recording
+	err := row.Scan(
+		&i.ID,
+		&i.MeetingID,
+		&i.SessionID,
+		&i.Part,
+		&i.OwnerID,
+		&i.StartedBy,
+		&i.Title,
+		&i.State,
+		&i.Reason,
+		&i.ServerID,
+		&i.Room,
+		&i.EgressID,
+		&i.File,
+		&i.Size,
+		&i.DurationMs,
+		&i.DriveUpload,
+		&i.DriveItem,
+		&i.DriveLink,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.SavedAt,
+		&i.Tries,
+		&i.NextTry,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const startSession = `-- name: StartSession :one

@@ -55,6 +55,17 @@ type Door struct {
 	Present []string `json:"present,omitempty"`
 	// What people may do in it, for the pre-join page (joining muted, recording possible).
 	Settings Settings `json:"settings"`
+	// Recording, when this meeting can be recorded at all (the room decides again when someone asks).
+	Recording *DoorRecording `json:"recording,omitempty"`
+}
+
+// DoorRecording is what the room's pages need to offer recording: who may start it, and what the organization's
+// rules say about the file.
+type DoorRecording struct {
+	Hosts  bool   `json:"hosts"`  // hosts and co-hosts may record
+	Me     bool   `json:"me"`     // this person may, through a group the organization chose
+	Access string `json:"access"` // who can open it: meeting, organizer, organization
+	Months int    `json:"months"` // kept for; 0: until deleted
 }
 
 // admission is the server's decision for one visitor.
@@ -162,6 +173,10 @@ func (s *Service) Door(ctx context.Context, code string, v Visitor) (Door, error
 		return d, nil
 	}
 	d.Name = a.who.Name
+	if st := settingsOf(m.Settings); st.Record && pol.Recording && !m.E2ee && s.Rooms != nil && s.Rooms.Recordings.Ready() {
+		d.Recording = &DoorRecording{Hosts: pol.Recorders != "groups", Me: pol.MayRecord(s.groups, a.who.User, false),
+			Access: pol.RecordingAccess, Months: pol.RecordingMonths}
+	}
 	d.As = map[live.Role]string{live.RoleHost: "organizer", live.RoleCohost: "cohost", live.RoleMember: "member", live.RoleGuest: "guest"}[a.who.Role]
 	d.State = "open"
 	if a.wait {
@@ -297,6 +312,8 @@ type Rooms struct {
 	Relay   live.Relay
 	Tickets *live.Tickets
 	Log     *slog.Logger
+	// Recordings records meetings; nil or not Ready: recording is not offered.
+	Recordings *Recordings
 
 	mu sync.Mutex
 	m  map[uuid.UUID]*liveRoom
@@ -450,6 +467,11 @@ func (rs *Rooms) room(m db.Meeting, pol policy.Policy, media policy.Media) *live
 		Rules: live.Rules{Share: set.Share, Chat: set.Chat, Reactions: set.Reactions, Unmute: true},
 		Media: rs.Media, Relay: rs.Relay, Grace: 30 * time.Second, MaxPeople: pol.MaxPeople,
 		MaxDuration: time.Duration(pol.MaxMinutes) * time.Minute, StartWithoutHost: pol.StartWithoutHost, Events: lr, Log: rs.Log}
+	if set.Record && pol.Recording && !m.E2ee && rs.Recordings.Ready() {
+		cfg.Recorder = &recorder{rs: rs.Recordings, lr: lr, owner: m.OrganizerID}
+		groups := rs.Service.groups
+		cfg.MayRecord = func(who live.Identity) bool { return pol.MayRecord(groups, who.User, who.Runs()) }
+	}
 	cfg.Closed = func() {
 		lr.do(func(ctx context.Context) { rs.Service.endSession(ctx, lr, nil, "empty") })
 		close(lr.work)

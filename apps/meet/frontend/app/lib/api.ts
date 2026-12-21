@@ -96,7 +96,20 @@ export type Door = {
   name?: string; state: "open" | "waiting_room" | "waiting_host" | "sign_in" | "refused";
   reason?: "not_found" | "cancelled" | "ended" | "guests_not_allowed" | "invited_only" | "no_access" | "locked" | "full" | "removed";
   guests: boolean; people: number; present?: string[]; settings: Settings;
+  /** Present when the meeting can be recorded: who may start it, and the organization's rules for the file. */
+  recording?: { hosts: boolean; me: boolean; access: "meeting" | "organizer" | "organization"; months: number };
 };
+
+/** A recording as Meet lists it; the file itself is opened in Drive, which decides again. */
+export type Recording = {
+  id: string; meetingId: string; sessionId?: string; title: string; part: number;
+  state: "starting" | "recording" | "processing" | "completed" | "failed" | "unavailable";
+  reason?: string; startedAt: string; endedAt?: string; durationMs?: number; size?: number;
+  startedBy?: string; owner: string; mine: boolean; open?: string; retry?: boolean;
+};
+
+/** The organizer's Drive space, for the dialog that starts a recording. hours: none before any recording is saved. */
+export type RecordingSpace = { used: number; quota: number | null; organizationFull: boolean; hours: number | null };
 
 /** A code typed or pasted: 9 digits, or a meeting link. Returns ddd-ddd-ddd, or "" when it isn't one. */
 export function cleanCode(typed: string): string {
