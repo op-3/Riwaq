@@ -27,7 +27,9 @@ export async function probe(url: string, signal?: AbortSignal): Promise<Probed> 
       Math.min(MAX, Math.max(n * 2, rate ? Math.round((rate * 1000 * 0.5) / 8) : n * 4));
     for (let n = 32 << 10, i = 0; i < 4; i++) {
       const t = performance.now();
-      const b = await (await fetch(`${url}?bytes=${n}`, { cache: "no-store", signal })).arrayBuffer();
+      const res = await fetch(`${url}?bytes=${n}`, { cache: "no-store", signal });
+      if (!res.ok) break; // an error's body is not a measurement
+      const b = await res.arrayBuffer();
       const ms = performance.now() - t - (out.rttMs ?? 0);
       out.downKbps = kbps(b.byteLength, ms);
       if (ms > 300 || n >= MAX) break;
@@ -37,7 +39,8 @@ export async function probe(url: string, signal?: AbortSignal): Promise<Probed> 
     crypto.getRandomValues(body.subarray(0, 65536)); // compressible bodies would measure the wrong thing
     for (let off = 65536; off < body.length; off += 65536) body.copyWithin(off, 0, 65536);
     for (let n = 32 << 10, i = 0; i < 4; i++) {
-      const res = await fetch(url, { method: "POST", body: body.subarray(0, n), cache: "no-store", signal });
+      const res = await fetch(url, { method: "POST", headers: { "X-Riwaq-Request": "1" }, body: body.subarray(0, n), cache: "no-store", signal });
+      if (!res.ok) break;
       const r = (await res.json()) as { bytes: number; ms: number };
       out.upKbps = kbps(r.bytes, r.ms);
       if (r.ms > 300 || n >= MAX) break;

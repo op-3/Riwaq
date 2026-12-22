@@ -18,6 +18,8 @@ export type LocalMedia = {
   speakerId: string;
 };
 
+type Kind = "mic" | "cam";
+
 const problem = (e: unknown): DeviceProblem => {
   const name = e instanceof DOMException ? e.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") return "blocked";
@@ -47,27 +49,61 @@ export function useLocalMedia(initial: { mic: boolean; cam: boolean; noise: bool
     setM((x) => ({ ...x, devices }));
   }, []);
 
-  const open = useCallback(async (kind: "mic" | "cam", deviceId: string) => {
+  // What is open or being opened now, outside React's state: an answer from the browser that comes after the device
+  // was turned off, or asked for again, is for nobody, and its light must go off.
+  const opened = useRef({ mic: { turn: 0, track: null as MediaStreamTrack | null, lost: -Infinity }, cam: { turn: 0, track: null as MediaStreamTrack | null, lost: -Infinity } });
+  const waiting = useRef(0);
+
+  const close = useCallback((kind: Kind) => {
+    const o = opened.current[kind];
+    o.turn++;
+    o.track?.stop();
+    o.track = null;
+  }, []);
+
+  const open = useCallback(async (kind: Kind, deviceId: string): Promise<MediaStreamTrack | null> => {
+    const o = opened.current[kind];
+    const turn = ++o.turn;
     const want = kind === "mic"
       ? { audio: { ...AUDIO, noiseSuppression: initial.noise, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } }
       : { video: { ...VIDEO, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } };
+    waiting.current++;
     setM((x) => ({ ...x, asking: true }));
     try {
       const s = await navigator.mediaDevices.getUserMedia(want);
-      const track = kind === "mic" ? s.getAudioTracks()[0]! : s.getVideoTracks()[0]!;
-      setM((x) => {
-        (kind === "mic" ? x.mic : x.cam)?.stop();
-        return kind === "mic" ? { ...x, mic: track, micProblem: undefined, asking: false } : { ...x, cam: track, camProblem: undefined, asking: false };
+      const track = s.getTracks()[0]!;
+      if (turn !== o.turn) {
+        track.stop();
+        return null;
+      }
+      o.track?.stop();
+      o.track = track;
+      // The browser ended it (unplugged, its driver restarted, another app took it): opened again once; if it ends
+      // again soon after, or can't be opened, it is shown as off, never as a frozen picture that others don't see.
+      track.addEventListener("ended", () => {
+        if (o.track !== track) return;
+        close(kind);
+        const again = performance.now() - o.lost > 10_000;
+        o.lost = performance.now();
+        setM((x) => (kind === "mic" ? { ...x, mic: null, ...(again ? {} : { micOn: false, micProblem: "failed" }) } : { ...x, cam: null, ...(again ? {} : { camOn: false, camProblem: "failed" }) }));
+        // Not at once: a device that reconnects is missing from the browser's list for about half a second.
+        const now = o.turn;
+        if (again) setTimeout(() => { if (o.turn === now) void open(kind, deviceId); }, 1000);
       });
+      setM((x) => (kind === "mic" ? { ...x, mic: track, micProblem: undefined } : { ...x, cam: track, camProblem: undefined }));
       void list(); // labels are readable once permission is given
       return track;
     } catch (e) {
+      if (turn !== o.turn) return null;
       // A remembered device that is gone: try the default one.
       if (deviceId && e instanceof DOMException && e.name === "OverconstrainedError") return open(kind, "");
-      setM((x) => (kind === "mic" ? { ...x, micOn: false, micProblem: problem(e), asking: false } : { ...x, camOn: false, camProblem: problem(e), asking: false }));
+      setM((x) => (kind === "mic" ? { ...x, micOn: false, micProblem: problem(e) } : { ...x, camOn: false, camProblem: problem(e) }));
       return null;
+    } finally {
+      const asking = --waiting.current > 0;
+      setM((x) => ({ ...x, asking }));
     }
-  }, [list, initial.noise]);
+  }, [close, list, initial.noise]);
 
   // The first look: what was on at the start.
   useEffect(() => {
@@ -80,19 +116,19 @@ export function useLocalMedia(initial: { mic: boolean; cam: boolean; noise: bool
   }, [open, list]);
 
   // Everything stops when the page goes.
-  useEffect(() => () => { ref.current.mic?.stop(); ref.current.cam?.stop(); }, []);
+  useEffect(() => () => { close("mic"); close("cam"); }, [close]);
 
   const toggle = useCallback(async (kind: "mic" | "cam") => {
     const x = ref.current;
     const on = kind === "mic" ? x.micOn : x.camOn;
     if (on) {
-      (kind === "mic" ? x.mic : x.cam)?.stop();
+      close(kind);
       setM((y) => (kind === "mic" ? { ...y, micOn: false, mic: null } : { ...y, camOn: false, cam: null }));
       return null;
     }
     setM((y) => (kind === "mic" ? { ...y, micOn: true } : { ...y, camOn: true }));
     return open(kind, kind === "mic" ? x.micId : x.camId);
-  }, [open]);
+  }, [close, open]);
 
   const choose = useCallback(async (kind: "mic" | "cam" | "speaker", id: string) => {
     localStorage.setItem(`riwaq.meet.${kind}`, id);

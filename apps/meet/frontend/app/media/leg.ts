@@ -6,7 +6,10 @@
 // they came; and the impolite side makes the first offer of each connection (the polite one waits until that
 // exchange is done, then offers what it has). When both offered at once at the start, with three or more
 // transceivers, Chromium either renegotiated without end or left the polite side holding an offer it never
-// answered, and the two never connected. Every sending transceiver is created with addTransceiver and carries a label
+// answered, and the two never connected. The same happened later, when both added a track at the same moment (a
+// camera that starts just after joining): so the polite side asks for a turn before each offer, and the impolite one
+// gives it when it has no offer of its own under way, then holds its own until that offer has come. Rolling back
+// remains only for a turn that was lost on the way. Every sending transceiver is created with addTransceiver and carries a label
 // ("cam", "mic", "screen", or "<peer>/cam" for media a host forwards), sent with the description that introduces
 // it, so the other side knows what each track is.
 //
@@ -31,6 +34,8 @@ export interface LegSignal {
   description?: RTCSessionDescriptionInit;
   candidate?: RTCIceCandidateInit | null;
   labels?: Record<string, string>; // mid -> label
+  ask?: true; // the polite side wants to offer
+  go?: true; // the impolite side lets it
   reset?: number; // the other side rebuilt its connection: generation
 }
 
@@ -42,6 +47,9 @@ interface Sending {
 }
 
 const audioParams = (): RTCRtpEncodingParameters => ({ priority: "high", networkPriority: "high", maxBitrate: 64_000 } as RTCRtpEncodingParameters);
+
+/** How long a turn to offer is waited for, or kept for the other side. */
+const TURN = 3000;
 
 /** Headroom only, never a target: the congestion controller of each connection decides what it can carry. */
 export function videoHeadroom(height: number, screen: boolean): number {
@@ -60,6 +68,9 @@ export class Leg {
   /** Whether a description from the other side was applied to this connection: until then the polite side waits. */
   private exchanged = false;
   private inbox: Promise<void> = Promise.resolve();
+  private asking?: ReturnType<typeof setTimeout>; // polite: asked for a turn, which has not come yet
+  private asked = false; // impolite: the other side waits for a turn
+  private given?: ReturnType<typeof setTimeout>; // impolite: the other side has the turn
   private sending = new Map<string, Sending>();
   private labels = new Map<string, string>(); // remote mid -> label
   private pendingTracks = new Map<string, MediaStreamTrack>(); // mid -> track waiting for its label
@@ -116,23 +127,23 @@ export class Leg {
     this.meter = new Meter(this.relayHosts);
     this.heard = 0;
     this.exchanged = false;
+    this.asked = false;
+    clearTimeout(this.asking);
+    clearTimeout(this.given);
+    this.asking = this.given = undefined;
     const hb = pc.createDataChannel("live", { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
     hb.onopen = hb.onmessage = () => {
       if (pc === this.pc) this.heard = performance.now();
     };
     this.hb = hb;
-    pc.onnegotiationneeded = async () => {
-      // The browser asks again once the first exchange returns the connection to stable.
-      if (pc !== this.pc || (this.polite && !this.exchanged)) return;
-      try {
-        this.makingOffer = true;
-        await pc.setLocalDescription();
-        this.ev.signal({ description: pc.localDescription!.toJSON(), labels: this.ownLabels() });
-      } catch {
-        /* a newer negotiation replaced this one */
-      } finally {
-        this.makingOffer = false;
-      }
+    pc.onnegotiationneeded = () => {
+      // The browser asks again once the exchange under way returns the connection to stable.
+      if (pc !== this.pc || this.given || (this.polite && !this.exchanged)) return;
+      if (this.polite) this.ask();
+      else void this.offer();
+    };
+    pc.onsignalingstatechange = () => {
+      if (pc === this.pc) this.give();
     };
     pc.onicecandidate = ({ candidate }) => {
       if (pc === this.pc) this.ev.signal({ candidate: candidate ? candidate.toJSON() : null });
@@ -154,6 +165,41 @@ export class Leg {
     const prev = [...this.sending.values()];
     this.sending.clear();
     for (const s of prev) this.addSender(s.label, s.track, s.kind);
+  }
+
+  private async offer() {
+    const pc = this.pc;
+    try {
+      this.makingOffer = true;
+      await pc.setLocalDescription();
+      if (pc === this.pc) this.ev.signal({ description: pc.localDescription!.toJSON(), labels: this.ownLabels() });
+    } catch {
+      /* a newer negotiation replaced this one */
+    } finally {
+      this.makingOffer = false;
+    }
+  }
+
+  private ask() {
+    if (this.asking || this.closed) return;
+    this.ev.signal({ ask: true });
+    // The question or its answer can be lost while the live connection is replaced: ask again.
+    this.asking = setTimeout(() => {
+      this.asking = undefined;
+      this.ask();
+    }, TURN);
+  }
+
+  /** Gives the other side its turn, once nothing of one's own is under way. */
+  private give() {
+    if (!this.asked || this.closed || this.makingOffer || this.pc.signalingState !== "stable") return;
+    this.asked = false;
+    clearTimeout(this.given);
+    this.given = setTimeout(() => {
+      this.given = undefined;
+      void this.offer(); // the turn was not used: what was held back meanwhile goes now
+    }, TURN);
+    this.ev.signal({ go: true });
   }
 
   private ownLabels(): Record<string, string> {
@@ -231,6 +277,17 @@ export class Leg {
       }
       return;
     }
+    if (sig.ask) {
+      this.asked = true;
+      this.give();
+      return;
+    }
+    if (sig.go) {
+      clearTimeout(this.asking);
+      this.asking = undefined;
+      if (this.pc.signalingState === "stable") await this.offer();
+      return;
+    }
     if (sig.labels) {
       for (const [mid, label] of Object.entries(sig.labels)) {
         this.labels.set(mid, label);
@@ -249,6 +306,10 @@ export class Leg {
         const collision = d.type === "offer" && !ready;
         this.ignoreOffer = !this.polite && collision;
         if (this.ignoreOffer) return;
+        if (d.type === "offer") {
+          clearTimeout(this.given); // the turn is used
+          this.given = undefined;
+        }
         this.srdAnswerPending = d.type === "answer";
         await pc.setRemoteDescription(d);
         this.srdAnswerPending = false;
@@ -337,6 +398,8 @@ export class Leg {
     clearInterval(this.beat);
     clearTimeout(this.repairTimer);
     clearTimeout(this.rebuildTimer);
+    clearTimeout(this.asking);
+    clearTimeout(this.given);
     this.pc.close();
   }
 }
