@@ -19,19 +19,19 @@ export function Problem({ error }: { error: unknown }) {
   const home = <ButtonLink kind="secondary" to="/">{t("state.toHome")}</ButtonLink>;
   // The browser is already on its way to the sign-in page. The button is for when that was interrupted.
   if (api?.status === 401)
-    return <StateMessage art={expired} title={t("state.signedOut")} actions={<Button onClick={() => location.reload()}>{t("state.signIn")}</Button>}>{t("state.signedOutHint")}</StateMessage>;
+    return <StateMessage page art={expired} title={t("state.signedOut")} actions={<Button onClick={() => location.reload()}>{t("state.signIn")}</Button>}>{t("state.signedOutHint")}</StateMessage>;
   const which = api && (api.status === 403 || api.status === 503) ? PERSON[api.code] : undefined;
   if (which) {
     const out = <Button kind="secondary" onClick={signOut}>{t("menu.signOut")}</Button>;
-    return <StateMessage art={denied} title={t(`state.${which}`)} actions={which === "unknown" || which === "maintenance" || which === "off" ? <>{retry}{out}</> : out}>{t(`state.${which}Hint`)}</StateMessage>;
+    return <StateMessage page art={denied} title={t(`state.${which}`)} actions={which === "unknown" || which === "maintenance" || which === "off" ? <>{retry}{out}</> : out}>{t(`state.${which}Hint`)}</StateMessage>;
   }
-  if (api?.status === 404) return <StateMessage art={noResults} title={t("state.notFound")} actions={home}>{t("state.notFoundHint")}</StateMessage>;
-  if (api?.status === 403) return <StateMessage art={denied} title={t("state.forbidden")} actions={home}>{t("state.forbiddenHint")}</StateMessage>;
-  if (api?.code === "directory_unavailable") return <StateMessage art={alert} title={t("state.notReady")} actions={retry}>{t("state.notReadyHint")}</StateMessage>;
+  if (api?.status === 404) return <StateMessage page art={noResults} title={t("state.notFound")} actions={home}>{t("state.notFoundHint")}</StateMessage>;
+  if (api?.status === 403) return <StateMessage page art={denied} title={t("state.forbidden")} actions={home}>{t("state.forbiddenHint")}</StateMessage>;
+  if (api?.code === "directory_unavailable") return <StateMessage page art={alert} title={t("state.notReady")} actions={retry}>{t("state.notReadyHint")}</StateMessage>;
   // Browsers say a request failed with a TypeError of their own wording; any other TypeError is a fault of the page.
-  if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) return <StateMessage art={offline} title={t("state.offline")} actions={retry}>{t("state.offlineHint")}</StateMessage>;
+  if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) return <StateMessage page art={offline} title={t("state.offline")} actions={retry}>{t("state.offlineHint")}</StateMessage>;
   return (
-    <StateMessage art={alert} title={t("state.error")} actions={retry}>
+    <StateMessage page art={alert} title={t("state.error")} actions={retry}>
       {t("state.errorHint")}{api?.problem.requestId && <span className="mt-8 block text-caption" dir="ltr">{api.problem.requestId}</span>}
     </StateMessage>
   );

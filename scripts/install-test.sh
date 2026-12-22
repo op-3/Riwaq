@@ -136,6 +136,11 @@ export RIWAQ_SESSION="$here/$work/session.json"
 npx playwright test -c tests/install/playwright.config.ts --reporter=line install.spec.ts
 npx playwright test -c tests/install/playwright.config.ts --reporter=line meet.spec.ts
 npx playwright test -c tests/install/playwright.config.ts --reporter=line collab.spec.ts
+# A mail server for the invitations in the next test. It keeps what it is sent and passes nothing on.
+docker image inspect axllent/mailpit:v1.35.1 >/dev/null 2>&1 || docker pull -q axllent/mailpit:v1.35.1 >/dev/null
+docker save axllent/mailpit:v1.35.1 | docker exec -i "$name" docker load -q >/dev/null
+docker exec "$name" docker run -d --name riwaq-test-mail --label riwaq.env=install-test --network riwaq_edge axllent/mailpit:v1.35.1 >/dev/null
+RIWAQ_TEST_SERVER="$name" npx playwright test -c tests/install/playwright.config.ts --reporter=line lifecycle.spec.ts
 
 # After setup: the wizard is gone, the setup code no longer exists and the installer refuses to run again.
 for i in $(seq 1 60); do docker exec "$name" sh -c 'cd /opt/riwaq && ! docker compose -p riwaq --profile setup ps --format "{{.Service}}" | grep -qx setup' && break; sleep 2; done

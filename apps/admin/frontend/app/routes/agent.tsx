@@ -67,7 +67,6 @@ export default function Agent({ loaderData: { data: { view, recent }, stale } }:
           </div>
         </div>
       )}
-      <p className="mt-16 text-small text-muted">{t("monitor.notYet")}</p>
     </>
   );
 }

@@ -30,6 +30,10 @@ All notable changes to Riwaq are recorded here. The format follows
   without their settings.
 - An app that does not start is reported with the name of the service that failed.
 - Monitoring shows a service that keeps crashing as not healthy. Before, it said "Starting" for as long as it did.
+- Portal shows an app that somebody is given, or that is turned off, on the page that is open. Before, a new person kept
+  reading "No apps yet" until they loaded it again.
+- Admin's first page shows the server's processor, memory and disk, the last backup, and an update that is ready. Before,
+  it said that nothing measures them. Four other pages no longer say so either.
 - Arabic page titles were cut at their beginning on narrow screens, and the selected tab could be out of sight.
 - Four Admin pages kept a single column on wide screens.
 - Restarting a service whose name has a hyphen showed its internal name.

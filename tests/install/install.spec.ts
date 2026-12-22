@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { admin, code } from "./administrator";
+import { admin, setUpTwoStep } from "./administrator";
 
 const env = (name: string) => process.env[name]!;
 
@@ -119,7 +119,7 @@ test("a new server is set up through the wizard, and its administrator signs in 
   // Inserted values are isolated with invisible direction marks, as in every message.
   await expect(page.getByText(/Sign in as \W*noura@wahat\.example\W* to add people\./)).toBeVisible();
   await expect(page.getByText(/Setup is closed/)).toBeVisible({ timeout: 30_000 });
-  await page.screenshot({ path: "../../test-results/install/complete.png" });
+  await page.screenshot({ path: "test-results/shots/complete.png" });
 
   // The installed Admin, at the chosen address with the uploaded certificate, through the sign-in service.
   await page.getByRole("link", { name: "Sign in to Admin" }).click();
@@ -128,16 +128,7 @@ test("a new server is set up through the wizard, and its administrator signs in 
   await page.locator("#password").fill(admin.password);
   await page.locator("#kc-login").click();
   // The standard level chosen in the wizard asks administrators for two steps: the first sign-in sets one up.
-  const secret = page.locator("#kc-totp-secret-key");
-  await expect(secret).toBeVisible({ timeout: 30_000 });
-  const key = (await secret.textContent())!;
-  writeFileSync(`${env("RIWAQ_SESSION")}.key`, key); // the tests after this one confirm the sign-in with it
-  await page.locator('input[name="totp"]').fill(code(key));
-  await page.locator("#saveTOTPBtn").click();
-  const inAdmin = () => /^https:\/\/riwaq\.localhost\/admin\//.test(page.url());
-  const recovery = page.locator("#saveRecoveryAuthnCodesBtn");
-  await expect.poll(async () => inAdmin() || (await recovery.isVisible())).toBe(true);
-  if (await recovery.isVisible()) { await page.getByRole("checkbox").check(); await recovery.click(); }
+  writeFileSync(`${env("RIWAQ_SESSION")}.key`, await setUpTwoStep(page)); // the tests after this one confirm the sign-in with it
   await expect(page).toHaveURL(/^https:\/\/riwaq\.localhost\/admin\//);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(admin.first);
 
@@ -216,7 +207,7 @@ test("a new server is set up through the wizard, and its administrator signs in 
     await page.getByLabel("Public address for media").fill(env("RIWAQ_MEDIA_IP"));
     await expect(page.getByRole("switch", { name: "Recording" })).toBeChecked();
     await page.getByRole("switch", { name: "Live captions" }).click();
-    await page.screenshot({ path: "../../test-results/install/meet-setup.png", fullPage: true });
+    await page.screenshot({ path: "test-results/shots/meet-setup.png", fullPage: true });
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     const confirm = page.getByRole("dialog");
     await expect(confirm).toContainText("https://riwaq.localhost/meet/");

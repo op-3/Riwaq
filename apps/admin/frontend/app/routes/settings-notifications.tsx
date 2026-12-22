@@ -58,7 +58,7 @@ export default function Notifications({ loaderData: { settings, mailReady } }: R
           </tbody>
         </table>
       </Card>
-      <p className="mt-16 text-small text-muted">{t("notices.notYet")}</p>
+      <p className="mt-16 text-small text-muted">{t("notices.others")}</p>
     </>
   );
 }

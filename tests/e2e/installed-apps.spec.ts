@@ -42,7 +42,7 @@ test("an administrator decides who can open an installed app", async ({ page, br
   await expect(page.getByRole("row", { name: /Riwaq Admin/ })).toContainText("On");
   // The version the sign-in service reports itself (Admin asks it once it answers).
   await expect(page.getByRole("row", { name: /Riwaq SSO/ })).toContainText(/\d+\.\d+\.\d+/);
-  await expect(page.getByText("Health, processor and memory use are not measured yet.")).toBeVisible();
+  await expect(page.getByText("The state of each service, and processor and memory use, are in Monitoring.")).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: id })).toBeVisible();
   await sound(page, "installed-apps-en");
 

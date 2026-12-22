@@ -51,5 +51,5 @@ export function ErrorBoundary() {
 function Failed({ error }: { error: unknown }) {
   const { t } = useI18n();
   console.error(error);
-  return <StateMessage art={alert} title={t("state.failed")}>{t("state.failedHint")}</StateMessage>;
+  return <StateMessage page art={alert} title={t("state.failed")}>{t("state.failedHint")}</StateMessage>;
 }

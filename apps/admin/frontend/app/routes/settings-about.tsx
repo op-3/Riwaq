@@ -38,7 +38,7 @@ export default function SettingsAbout({ loaderData: s }: Route.ComponentProps) {
             [t("about.started"), format.dateTime(s.startedAt)],
             [t("about.license"), s.license],
           ]} />
-          <p className="mt-16 border-t border-line pt-14 text-small text-muted">{t("about.notYet")}</p>
+          <p className="mt-16 border-t border-line pt-14 text-small text-muted">{t("about.figures")}</p>
         </Card>
       </div>
     </>

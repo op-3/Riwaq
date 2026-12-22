@@ -53,8 +53,9 @@ test("Portal lists exactly the apps a person may open, and obeys every change in
   });
   await sound(me, "portal-no-apps-en");
 
-  // Given the app: it appears, and opening it goes to its address.
+  // Given the app: it appears on the page that is open, and opening it goes to its address.
   await call(page, "PUT", `/apps/${id}/people/${person}`, { allow: true, until: null });
+  await expect(tile(me)).toBeVisible({ timeout: 30_000 });
   await until(me, "/", () => expect(tile(me)).toBeVisible());
   await expect(me.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening), \u2068?Salem\u2069?$/);
   const org = await me.evaluate(async () => (await (await fetch("/api/v1/me", { headers: { "X-Riwaq-Request": "1" } })).json()).organization as { nameEn: string; nameAr: string });

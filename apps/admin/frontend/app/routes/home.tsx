@@ -5,6 +5,7 @@ import denied from "@riwaq/assets/illustrations/access-denied.svg";
 import { Badge, Bars, Card, Icon, IconTile, MoreLink, PageTitle, StateMessage, TwoLine, type IconName } from "@riwaq/ui";
 import { APP_ICON, StateBadge, useAppNames } from "../components/apps-parts";
 import { Header } from "../components/header";
+import { LastBackup, ServerUse, UpdateReady } from "../components/home-server";
 import { useActionName } from "../lib/action-name";
 import { api, type Overview } from "../lib/api";
 import { useCan, useMe } from "../lib/me";
@@ -38,6 +39,7 @@ export default function Home({ loaderData: o }: Route.ComponentProps) {
     <>
       <title>{`${t("nav.overview")} · Riwaq Admin`}</title>
       <Header><PageTitle title={greeting} /></Header>
+      <UpdateReady />
       <div className="grid items-start gap-16 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="grid min-w-0 items-start gap-16 md:grid-cols-2">
           {o.health && (
@@ -80,6 +82,7 @@ export default function Home({ loaderData: o }: Route.ComponentProps) {
               </dl>
             </Card>
           )}
+          <ServerUse />
         </div>
         <div className="grid min-w-0 items-start gap-16">
           {o.failed && (
@@ -94,6 +97,7 @@ export default function Home({ loaderData: o }: Route.ComponentProps) {
               <Link to="/sign-in/history?result=failed" className="mt-14 flex h-44 items-center justify-center rounded-pill bg-lav text-small font-medium text-text hover:bg-lav-soft">{t("home.reviewSignIns")}</Link>
             </Card>
           )}
+          <LastBackup />
           {o.activity && (
             <Card title={t("home.activity")}>
               {o.activity.length === 0 ? <p className="text-small text-muted">{t("person.noActivity")}</p> : (
@@ -109,9 +113,6 @@ export default function Home({ loaderData: o }: Route.ComponentProps) {
               <div className="mt-16"><MoreLink to="/audit">{t("audit.title")}</MoreLink></div>
             </Card>
           )}
-          <Card title={t("home.notYet")}>
-            <p className="text-small text-muted">{t("home.notYetAbout")}</p>
-          </Card>
         </div>
       </div>
     </>

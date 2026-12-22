@@ -14,14 +14,14 @@ export function Problem({ error }: { error: unknown }) {
   const retry = <Button icon="rotate-ccw" onClick={() => location.reload()}>{t("state.retry")}</Button>;
   // The browser is already on its way to the sign-in page. The button is for when that was interrupted.
   if (api?.status === 401)
-    return <StateMessage art={expired} title={t("state.signedOut")} actions={<Button onClick={() => location.reload()}>{t("state.signIn")}</Button>}>{t("state.signedOutHint")}</StateMessage>;
+    return <StateMessage page art={expired} title={t("state.signedOut")} actions={<Button onClick={() => location.reload()}>{t("state.signIn")}</Button>}>{t("state.signedOutHint")}</StateMessage>;
   if (api?.code === "not_admin")
-    return <StateMessage art={denied} title={t("state.notAdmin")} actions={<Button onClick={signOut}>{t("shell.signOut")}</Button>}>{t("state.notAdminHint")}</StateMessage>;
+    return <StateMessage page art={denied} title={t("state.notAdmin")} actions={<Button onClick={signOut}>{t("shell.signOut")}</Button>}>{t("state.notAdminHint")}</StateMessage>;
   if (api?.status === 403)
-    return <StateMessage art={denied} title={t("state.denied")}>{t(api.code === "network_not_allowed" ? "error.network_not_allowed" : "state.deniedHint")}</StateMessage>;
-  if (error instanceof TypeError) return <StateMessage art={offline} title={t("state.offline")} actions={retry}>{t("state.offlineHint")}</StateMessage>;
+    return <StateMessage page art={denied} title={t("state.denied")}>{t(api.code === "network_not_allowed" ? "error.network_not_allowed" : "state.deniedHint")}</StateMessage>;
+  if (error instanceof TypeError) return <StateMessage page art={offline} title={t("state.offline")} actions={retry}>{t("state.offlineHint")}</StateMessage>;
   return (
-    <StateMessage art={alert} title={t("state.error")} actions={retry}>
+    <StateMessage page art={alert} title={t("state.error")} actions={retry}>
       {t("state.errorHint")}{api?.problem.requestId && <span className="mt-8 block text-caption" dir="ltr">{api.problem.requestId}</span>}
     </StateMessage>
   );

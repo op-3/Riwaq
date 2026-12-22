@@ -151,11 +151,13 @@ export RIWAQ_TOTP="$here/$work/totp" RIWAQ_BEFORE="$here/$work/before.json"
 
 # --- 2. The organization -----------------------------------------------------------------------------------------
 # The published version's own test of its wizard, at this server's address; it leaves the second step's key here.
+# Portal 0.1.0 reads its apps once, so the page is loaded again until the access that was just given has arrived.
 wizard="$src/tests/install"
 sed -i -e "s|https://127\.0\.0\.1/|https://$RIWAQ_TEST_BIND/|" \
   -e 's|^  const secret = page.locator("#kc-totp-secret-key");|&\n  secret.textContent().then((s) => writeFileSync(env("RIWAQ_TOTP"), s!));|' \
+  -e 's|^  await expect(tile).toBeVisible({ timeout: 30_000 });|  await expect(async () => { await page.reload(); await expect(tile).toBeVisible({ timeout: 3_000 }); }).toPass({ timeout: 60_000 });|' \
   -e 's|^import { readFileSync } from "node:fs";|import { readFileSync, writeFileSync } from "node:fs";|' "$wizard/install.spec.ts"
-grep -q "https://$RIWAQ_TEST_BIND/" "$wizard/install.spec.ts" && grep -q 'writeFileSync(env' "$wizard/install.spec.ts"
+grep -q "https://$RIWAQ_TEST_BIND/" "$wizard/install.spec.ts" && grep -q 'writeFileSync(env' "$wizard/install.spec.ts" && grep -q 'page.reload(); await expect(tile)' "$wizard/install.spec.ts"
 cp tests/install/playwright.config.ts "$wizard/"
 rm -f "$RIWAQ_TOTP" "$RIWAQ_BEFORE"
 RIWAQ_DRIVE_FROM=setup npx playwright test -c "$wizard/playwright.config.ts" --reporter=line install.spec.ts

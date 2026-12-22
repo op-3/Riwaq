@@ -39,7 +39,7 @@ test("people meet through the installed media server and relay, and a recording 
     for (const p of await paths(omar)) expect(p).toMatch(/^relay\//);
   }).toPass({ timeout: 20_000 });
   await Promise.all([page, omar, layla].map((p) => seesOther(p, 3)));
-  await page.screenshot({ path: "../../test-results/install/meeting.png" });
+  await page.screenshot({ path: "test-results/shots/meeting.png" });
 
   // 3. Recording, by the recorder on the private networks, into the organizer's Drive.
   await page.getByRole("button", { name: "More", exact: true }).click();

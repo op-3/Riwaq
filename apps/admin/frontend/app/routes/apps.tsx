@@ -48,7 +48,7 @@ export default function Apps({ loaderData: apps }: Route.ComponentProps) {
               { key: "state", header: t("people.status"), cell: (a) => <StateBadge state={a.state} /> },
               { key: "open", header: <span className="sr-only">{t("iapp.details")}</span>, className: "w-100", cell: (a) => <ButtonLink kind="ghost" to={`/apps/${a.id}`}>{t("iapp.details")}<span className="sr-only">{names.app(a.id)}</span></ButtonLink> },
             ]} />
-          <p className="mt-12 text-small text-muted">{t("iapp.notMeasured")}</p>
+          <p className="mt-12 text-small text-muted">{t("iapp.measured")}</p>
         </section>
       </div>
     </>

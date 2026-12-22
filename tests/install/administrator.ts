@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 /** The administrator of the disposable server. */
 export const admin = { first: "Noura", last: "Al-Harbi", email: "noura@wahat.example", password: "a calm river at dawn 7" };
@@ -15,9 +15,22 @@ export function code(secret: string, at = Date.now()) {
   return String((mac.readUInt32BE(mac[19]! & 15) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
 
+/** The first sign-in of an administrator or a supervisor: an authenticator app, and recovery codes. The app's key. */
+export async function setUpTwoStep(page: Page) {
+  const secret = page.locator("#kc-totp-secret-key"), recovery = page.locator("#saveRecoveryAuthnCodesBtn");
+  await expect(secret).toBeVisible({ timeout: 30_000 });
+  const key = (await secret.textContent())!;
+  await page.locator('input[name="totp"]').fill(code(key));
+  await page.locator("#saveTOTPBtn").click();
+  await expect.poll(async () => /\/admin\//.test(new URL(page.url()).pathname) || (await recovery.isVisible())).toBe(true);
+  if (await recovery.isVisible()) { await page.getByRole("checkbox").check(); await recovery.click(); }
+  return key;
+}
+
 /** Signs in to Admin again, as it asks before a sensitive change when the last sign-in is not recent, and keeps the session. */
 export async function signInAgain(page: Page, site: string) {
   const key = readFileSync(`${process.env.RIWAQ_SESSION}.key`, "utf8");
+  await page.goto("about:blank"); // Admin may be on its way to the sign-in page by itself
   await page.goto(`${site}/admin/auth/login?next=/&fresh=1`);
   await page.locator("#password").waitFor();
   const username = page.locator("#username"); // not asked for while the sign-in service still knows who it is

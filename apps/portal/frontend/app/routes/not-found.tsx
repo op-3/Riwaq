@@ -6,7 +6,7 @@ export default function NotFound() {
   const { t } = useI18n();
   return (
     <main className="min-h-dvh bg-canvas">
-      <StateMessage art={art} title={t("state.notFound")} actions={<ButtonLink kind="secondary" to="/">{t("denied.back")}</ButtonLink>}>{t("state.notFoundHint")}</StateMessage>
+      <StateMessage page art={art} title={t("state.notFound")} actions={<ButtonLink kind="secondary" to="/">{t("denied.back")}</ButtonLink>}>{t("state.notFoundHint")}</StateMessage>
     </main>
   );
 }

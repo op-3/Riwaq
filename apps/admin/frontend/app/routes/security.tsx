@@ -53,7 +53,7 @@ export default function Security({ loaderData: o }: Route.ComponentProps) {
         <StatTile label={t("security.failed")} value={format.number(o.failedSignIns)} note={t("security.last24")} />
         <StatTile label={t("security.refused")} value={format.number(o.refused)} note={t("security.refusedNote")} />
       </div>
-      <p className="mt-16 text-small text-muted">{t("security.notYet")}</p>
+      <p className="mt-16 text-small text-muted">{t("security.outside")}</p>
     </>
   );
 }

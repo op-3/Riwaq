@@ -21,21 +21,21 @@ export function Problem({ error, requestFor }: { error: unknown; requestFor?: st
   const home = <ButtonLink kind="secondary" to="/my-drive">{t("state.toMyDrive")}</ButtonLink>;
   // The browser is already on its way to the sign-in page. The button is for when that was interrupted.
   if (api?.status === 401)
-    return <StateMessage art={expired} title={t("state.signedOut")} actions={<Button onClick={() => location.reload()}>{t("state.signIn")}</Button>}>{t("state.signedOutHint")}</StateMessage>;
+    return <StateMessage page art={expired} title={t("state.signedOut")} actions={<Button onClick={() => location.reload()}>{t("state.signIn")}</Button>}>{t("state.signedOutHint")}</StateMessage>;
   const which = api?.status === 403 ? PERSON[api.code] : undefined;
   if (which) {
     const out = <Button kind="secondary" onClick={signOut}>{t("menu.signOut")}</Button>;
-    return <StateMessage art={denied} title={t(`state.${which}`)} actions={which === "unknown" || which === "maintenance" ? <>{retry}{out}</> : out}>{t(`state.${which}Hint`)}</StateMessage>;
+    return <StateMessage page art={denied} title={t(`state.${which}`)} actions={which === "unknown" || which === "maintenance" ? <>{retry}{out}</> : out}>{t(`state.${which}Hint`)}</StateMessage>;
   }
   // An item that is not there, or that the person may not see, look the same: nothing tells them it exists.
   if (api?.status === 404 && requestFor) return <RequestAccess id={requestFor} home={home} />;
-  if (api?.status === 404) return <StateMessage art={noResults} title={t("state.notFound")} actions={home}>{t("state.notFoundHint")}</StateMessage>;
-  if (api?.status === 403) return <StateMessage art={denied} title={t("state.forbidden")} actions={home}>{t("state.forbiddenHint")}</StateMessage>;
-  if (api?.code === "directory_unavailable") return <StateMessage art={alert} title={t("state.notReady")} actions={retry}>{t("state.notReadyHint")}</StateMessage>;
+  if (api?.status === 404) return <StateMessage page art={noResults} title={t("state.notFound")} actions={home}>{t("state.notFoundHint")}</StateMessage>;
+  if (api?.status === 403) return <StateMessage page art={denied} title={t("state.forbidden")} actions={home}>{t("state.forbiddenHint")}</StateMessage>;
+  if (api?.code === "directory_unavailable") return <StateMessage page art={alert} title={t("state.notReady")} actions={retry}>{t("state.notReadyHint")}</StateMessage>;
   // Browsers say a request failed with a TypeError of their own wording; any other TypeError is a fault of the page.
-  if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) return <StateMessage art={offline} title={t("state.offline")} actions={retry}>{t("state.offlineHint")}</StateMessage>;
+  if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) return <StateMessage page art={offline} title={t("state.offline")} actions={retry}>{t("state.offlineHint")}</StateMessage>;
   return (
-    <StateMessage art={alert} title={t("state.error")} actions={retry}>
+    <StateMessage page art={alert} title={t("state.error")} actions={retry}>
       {t("state.errorHint")}{api?.problem.requestId && <span className="mt-8 block text-caption" dir="ltr">{api.problem.requestId}</span>}
     </StateMessage>
   );
@@ -60,10 +60,10 @@ function RequestAccess({ id, home }: { id: string; home: ReactNode }) {
       setState(err instanceof ApiError && err.code === "has_access" ? "has" : "failed");
     }
   };
-  if (state === "sent") return <StateMessage art={sent} title={t("request.sent")} actions={home}>{t("request.sentHint")}</StateMessage>;
+  if (state === "sent") return <StateMessage page art={sent} title={t("request.sent")} actions={home}>{t("request.sentHint")}</StateMessage>;
   return (
     <>
-      <StateMessage art={denied} title={t("request.title")} actions={<><Button icon="send" onClick={() => setAsking(true)}>{t("request.ask")}</Button>{home}</>}>{t("request.hint")}</StateMessage>
+      <StateMessage page art={denied} title={t("request.title")} actions={<><Button icon="send" onClick={() => setAsking(true)}>{t("request.ask")}</Button>{home}</>}>{t("request.hint")}</StateMessage>
       {asking && (
         <Dialog width={480} icon="lock" tone="lav" title={t("request.ask")} description={t("request.dialogHint")} onClose={() => setAsking(false)} onSubmit={() => void send()}
           footer={<><Button kind="secondary" onClick={() => setAsking(false)}>{t("dialogs.cancel")}</Button><Button type="submit" icon="send" loading={state === "busy"}>{t("request.send")}</Button></>}>

@@ -1,5 +1,6 @@
 import arcade from "@riwaq/assets/brand/artwork/arcade-wide.svg";
 import apps from "@riwaq/assets/illustrations/apps.svg";
+import { useEffect } from "react";
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import { useI18n } from "@riwaq/i18n";
 import { Alert, Button, cx } from "@riwaq/ui";
@@ -51,6 +52,12 @@ export default function Home() {
   const list = useLoaderData<typeof clientLoader>();
   const { revalidate, state } = useRevalidator();
   const down = list.find((a) => a.state === "unavailable");
+  // Apps are given, turned off and maintained while this page is open: it looks again by itself, sooner while empty.
+  const every = list.length === 0 ? 5_000 : 30_000;
+  useEffect(() => {
+    const timer = setInterval(() => { if (!document.hidden) void revalidate(); }, every);
+    return () => clearInterval(timer);
+  }, [every, revalidate]);
   if (list.length === 0)
     return <Panel art={apps} title={t("empty.title")}>{t("empty.hint")}</Panel>;
   return (

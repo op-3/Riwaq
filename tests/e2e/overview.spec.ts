@@ -12,7 +12,7 @@ test("the overview shows what is measured and says what is not", async ({ page }
   for (const service of ["Database", "Session store", "Sign-in service"]) {
     await expect(health.getByRole("listitem").filter({ hasText: service })).toContainText(/Answers in[\s\u2068\u2069]*[\d,]+[\s\u2068\u2069]*ms/);
   }
-  await expect(health.getByText(/does not keep a history of availability yet/)).toBeVisible();
+  await expect(health.getByText("Checked when this page opened.")).toBeVisible();
 
   // The person who just signed in is counted today.
   const signedIn = page.getByRole("region", { name: "Signed in today" });
@@ -26,7 +26,9 @@ test("the overview shows what is measured and says what is not", async ({ page }
   await expect(page.getByRole("region", { name: "People" }).getByText(new Intl.NumberFormat("en").format(figures.people.active), { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("region", { name: "Admin activity" }).getByRole("listitem")).toHaveCount(figures.activity.length);
   await expect(page.getByRole("region", { name: "Sign-in security" }).getByRole("link", { name: "Review sign-ins" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Not measured yet" })).toContainText("Storage use, backups, updates");
+  // The server's own figures: measured by the Agent, or said to be missing. Never a claim that nothing measures them.
+  await expect(page.getByRole("region", { name: "Server", exact: true })).toContainText(/Memory[\s\S]*%|Agent isn.t answering/);
+  await expect(page.getByRole("region", { name: "Last backup" })).toBeVisible();
   await sound(page, "overview-en");
 
   await page.getByRole("region", { name: "Sign-in security" }).getByRole("link", { name: "Review sign-ins" }).click();
