@@ -56,6 +56,27 @@ func TestStatic(t *testing.T) {
 	if w := get("GET", "/people", "If-None-Match", tag); tag == "" || w.Code != http.StatusNotModified || w.Body.Len() != 0 {
 		t.Errorf("unchanged page: %d, tag %q", w.Code, tag)
 	}
+	// Other addresses the page may connect to are asked for each time, and a page kept with an older policy is sent again.
+	to := []string{"wss://media.example"}
+	other, err := Static(files, func() []string { return to })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(tag string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("If-None-Match", tag)
+		w := httptest.NewRecorder()
+		other.ServeHTTP(w, r)
+		return w
+	}
+	first := ask("")
+	if got := first.Header().Get("Content-Security-Policy"); got != want+"; connect-src 'self' wss://media.example" {
+		t.Errorf("policy with another address: %s", got)
+	}
+	to = nil
+	if w := ask(first.Header().Get("ETag")); w.Code != 200 || w.Header().Get("Content-Security-Policy") != want {
+		t.Errorf("after the address is gone: %d %s", w.Code, w.Header().Get("Content-Security-Policy"))
+	}
 	// A script with a src is not hashed: only what is written into the page is.
 	if strings.Count(want, "sha256-") != 1 {
 		t.Fatal("the test expects one inline script")

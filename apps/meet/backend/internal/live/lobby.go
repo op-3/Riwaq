@@ -1,6 +1,7 @@
 package live
 
 import (
+	"maps"
 	"slices"
 	"time"
 )
@@ -71,12 +72,13 @@ func (r *Room) toLobby(p *Peer, why string, reply chan Out) {
 // resumeWaiting gives someone waiting their place back after their page reconnected.
 func (r *Room) resumeWaiting(q *joinReq) *Peer {
 	for _, p := range r.lobby {
-		if p.resume == q.resume && p.Who.key() == q.who.key() {
+		if p.resume == q.resume && p.Who.key() == q.who.key() && p.caps.Key == q.caps.Key {
 			select {
 			case p.kick <- "replaced":
 			default:
 			}
 			p.out, p.kick = make(chan []byte, 64), make(chan string, 1)
+			p.Who.Session = q.who.Session
 			q.reply <- Out{Peer: p, Send: p.out, Kick: p.kick}
 			r.send(p, out{T: "waiting", Reason: p.waiting, Resume: p.resume, Self: ptr(p.view())})
 			return p
@@ -93,7 +95,9 @@ func (r *Room) handleWaiting(p *Peer, m *In) {
 		r.send(p, out{T: "pong"})
 	case "caps":
 		if m.Caps != nil {
+			key := p.caps.Key
 			p.caps = *m.Caps
+			p.caps.Key = key
 		}
 	}
 }
@@ -304,3 +308,23 @@ func (r *Room) Count() (in, waiting int) { return len(r.peers), len(r.lobby) }
 
 // StartedAt is when the first person came in, or zero.
 func (r *Room) StartedAt() time.Time { return r.startedAt }
+
+// Expel closes the connections of people who may no longer be here, in the room, its waiting room and its breakout
+// rooms. why gives the reason for someone, or "" to let them stay; it is asked on the room's goroutine.
+func (r *Room) Expel(why func(Identity) string) {
+	for _, p := range slices.Collect(maps.Values(r.peers)) {
+		if w := why(p.Who); w != "" {
+			r.remove(p, w)
+		}
+	}
+	for _, p := range slices.Collect(maps.Values(r.lobby)) {
+		if w := why(p.Who); w != "" {
+			r.leaveLobby(p, w)
+		}
+	}
+	if r.bo != nil {
+		for _, c := range r.bo.children {
+			go c.Do(func(c *Room) { c.Expel(why) })
+		}
+	}
+}

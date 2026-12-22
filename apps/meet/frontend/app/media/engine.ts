@@ -2,12 +2,14 @@
 // for (direct, host device or server), this participant's own tracks, and the quality reports. Pages read its state
 // and call its methods; it never touches the DOM.
 
+import { canEncrypt } from "../lib/support";
 import { Hosted } from "./hosted";
 import { Mesh } from "./mesh";
 import { probe } from "./probe";
 import { Indicator, type Cause, type Level, type LegSample } from "./quality";
 import { Sfu } from "./sfu";
 import { Signal, type SignalState } from "./signal";
+import { Secrecy } from "./secrecy";
 import { relayHosts, type LegStats } from "./stats";
 import type { Source, Transport } from "./transport";
 import type { Caps, MediaState, ModeView, PeerView, Report, ServerMessage } from "./types";
@@ -28,6 +30,8 @@ export interface EngineState {
   measured?: { legs: Record<string, LegStats>; at: number };
   /** How long the last change of mode took, from the server's message to the first media again (ms). */
   lastSwitchMs?: number;
+  /** In an encrypted meeting: the same for everyone in the room when nobody is in between (secrecy.ts). */
+  securityCode?: string;
 }
 
 export interface EngineOptions {
@@ -35,8 +39,8 @@ export interface EngineOptions {
   onChange: (s: EngineState) => void;
   /** Messages the media engine does not handle itself (chat, polls, moderation…). */
   onMessage?: (m: ServerMessage) => void;
-  /** Server mode with end-to-end encryption: the options livekit-client needs (e2ee.ts). */
-  e2ee?: () => ConstructorParameters<typeof Sfu>[0]["e2ee"];
+  /** The meeting is encrypted end to end: which room this is. Decided at the door; no server message turns it off. */
+  secret?: string;
   statsEvery?: number;
   /** The connection check's address; its upload figure lets this device be considered as a host. */
   probeUrl?: string;
@@ -55,8 +59,7 @@ export function detectCaps(measured?: Record<string, LegStats>, probedUpKbps = 0
   }
   // The congestion controller only probes up to what is being sent, so the connection check's figure counts too.
   const uplink = Math.round(Math.max(probedUpKbps, ...legs.map((l) => l.availableSendKbps)));
-  const e2ee = typeof window !== "undefined" && ("RTCRtpScriptTransform" in window || "createEncodedStreams" in RTCRtpSender.prototype);
-  return { browser, mobile, cores: navigator.hardwareConcurrency || 0, uplinkKbps: uplink, reach, battery, forward: typeof RTCRtpSender !== "undefined", e2ee };
+  return { browser, mobile, cores: navigator.hardwareConcurrency || 0, uplinkKbps: uplink, reach, battery, forward: typeof RTCRtpSender !== "undefined", e2ee: canEncrypt() };
 }
 
 let battery: Caps["battery"] = "unknown";
@@ -79,6 +82,7 @@ export class Engine {
   private statsTimer?: ReturnType<typeof setInterval>;
   private switchStarted = 0;
   private caps: Caps;
+  private secrecy?: Secrecy;
   private lastCaps = "";
   private probedUp = 0;
   private probed = false;
@@ -89,16 +93,23 @@ export class Engine {
 
   constructor(private o: EngineOptions) {
     this.caps = detectCaps();
+    if (o.secret) this.secrecy = new Secrecy(o.secret, {
+      send: (m) => this.signal.send(m),
+      mediaKey: (peer, raw, index) => { if (this.transport instanceof Sfu) this.transport.mediaKey(peer, raw, index); },
+      code: (securityCode) => this.set({ securityCode }),
+    });
     this.signal = new Signal({
       ticket: o.ticket,
-      caps: () => this.caps,
+      caps: () => ({ ...this.caps, key: this.secrecy?.publicKey }),
       onMessage: (m) => this.message(m),
       onState: (s, reason) => this.signalState(s, reason),
     });
   }
 
   start() {
-    this.signal.start();
+    if (this.secrecy) {
+      this.secrecy.init().then(() => { if (!this.stopped) this.signal.start(); }, () => this.stop("no_e2ee", "failed"));
+    } else this.signal.start();
     this.statsTimer = setInterval(() => void this.report(), this.o.statsEvery ?? 2000);
     if (typeof window !== "undefined") window.addEventListener("online", this.online);
   }
@@ -112,6 +123,8 @@ export class Engine {
 
   /** Sends a message on the live connection (collaboration, moderation). */
   send(m: object) {
+    const chat = m as { t?: string; text?: string };
+    if (this.secrecy && chat.t === "chat") return this.secrecy.chat(chat.text ?? "");
     this.signal.send(m);
   }
 
@@ -137,6 +150,7 @@ export class Engine {
     if (typeof window !== "undefined") window.removeEventListener("online", this.online);
     this.transport?.close();
     this.transport = undefined;
+    this.secrecy?.close();
     this.signal.close(last);
     this.set({ status, reason, tracks: {}, speaking: {} });
   }
@@ -167,9 +181,18 @@ export class Engine {
     this.transport?.want(peer, source, size);
   }
 
+  /** In an encrypted meeting: false, and the visit is over, when the server's list of people can't be right. */
+  private secure(self: PeerView, peers: PeerView[], back = false): boolean {
+    if (!this.secrecy || this.secrecy.setPeers(self.id, peers, back)) return true;
+    this.stop("encryption_failed", "failed");
+    return false;
+  }
+
   private message(m: ServerMessage) {
+    if (this.stopped) return;
     switch (m.t) {
       case "welcome":
+        if (!m.self || !this.secure(m.self, m.peers ?? [], this.state.self?.id === m.self.id && this.state.status !== "waiting")) return;
         if (m.ice) this.ice = m.ice;
         this.set({ self: m.self, peers: m.peers ?? [], status: this.state.status === "switching" ? "switching" : "joined" });
         if (m.mode) this.applyMode(m.mode);
@@ -182,25 +205,49 @@ export class Engine {
         this.set({ status: "waiting", reason: m.reason, self: m.self });
         return;
       case "join":
-        if (m.peer) this.set({ peers: [...this.state.peers.filter((p) => p.id !== m.peer!.id), m.peer] });
+        if (m.peer) {
+          const peers = [...this.state.peers.filter((p) => p.id !== m.peer!.id), m.peer];
+          if (!this.secure(this.state.self!, peers)) return;
+          this.set({ peers });
+        }
         this.transport?.setPeers(this.peerIds());
         return;
       case "peer":
         if (m.peer) {
-          this.set({ peers: this.state.peers.map((p) => (p.id === m.peer!.id ? m.peer! : p)) });
+          const peers = this.state.peers.map((p) => (p.id === m.peer!.id ? m.peer! : p));
+          if (!this.secure(this.state.self!, peers)) return;
+          this.set({ peers });
           this.transport?.setPeers(this.peerIds());
         }
         return;
       case "leave": {
         const tracks = { ...this.state.tracks };
         delete tracks[m.id!];
-        this.set({ peers: this.state.peers.filter((p) => p.id !== m.id), tracks });
+        const peers = this.state.peers.filter((p) => p.id !== m.id);
+        if (!this.secure(this.state.self!, peers)) return;
+        this.set({ peers, tracks });
         this.transport?.setPeers(this.peerIds());
         return;
       }
       case "signal":
-        if (m.epoch === this.state.mode?.epoch && m.from) this.transport?.signal(m.from, m.data);
+        if (m.epoch !== this.state.mode?.epoch || !m.from) return;
+        if (this.secrecy) {
+          const t = this.transport, from = m.from;
+          this.secrecy.openSignal(from, m.epoch!, m.data, (d) => { if (this.transport === t) t?.signal(from, d); });
+        } else this.transport?.signal(m.from, m.data);
         return;
+      case "key":
+        if (m.from) this.secrecy?.openKey(m.from, m.data);
+        return;
+      case "chat":
+        if (this.secrecy) {
+          const line = m.x as { from: string; sealed?: unknown };
+          this.secrecy.openChat(line.from, line.sealed, (text) => {
+            this.o.onMessage?.({ ...m, x: { ...line, text: text ?? "", unreadable: text === undefined } });
+          });
+          return;
+        }
+        break;
       case "pong":
         return;
     }
@@ -227,7 +274,10 @@ export class Engine {
     this.switchStarted = first ? 0 : performance.now();
     const ev = {
       track: (peer: string, source: Source, track: MediaStreamTrack | null) => this.track(peer, source, track),
-      signal: (to: string, data: unknown) => this.signal.send({ t: "signal", to, epoch: v.epoch, data }),
+      signal: (to: string, data: unknown) => {
+        if (this.secrecy) this.secrecy.signal(to, v.epoch, data);
+        else this.signal.send({ t: "signal", to, epoch: v.epoch, data });
+      },
       broken: (peers: string[]) => this.signal.send({ t: "broken", epoch: v.epoch, broken: peers }),
       quiet: () => this.signal.check(),
       speaking: (levels: Record<string, number>) => this.set({ speaking: levels }),
@@ -241,7 +291,8 @@ export class Engine {
     const hosts = relayHosts(this.ice);
     if (v.mode === "direct") this.transport = new Mesh(self, this.ice, hosts, ev);
     else if (v.mode === "host") this.transport = new Hosted(self, v.host!, this.ice, hosts, ev, v.streamKbps);
-    else this.transport = new Sfu({ url: v.url!, token: v.token!, e2ee: v.e2ee ? this.o.e2ee?.() : undefined }, ev);
+    else this.transport = new Sfu({ url: v.url!, token: v.token!, sealed: !!this.secrecy }, ev);
+    if (v.mode === "sfu") this.secrecy?.mediaKeys();
     for (const [s, t] of this.local) void this.transport.setLocal(s, t);
     this.transport.setPeers(this.peerIds());
   }

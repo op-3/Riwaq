@@ -5,9 +5,10 @@
 
 import {
   ConnectionState, DisconnectReason, Room, RoomEvent, Track, VideoPreset,
-  type E2EEOptions, type Participant, type RemoteParticipant, type RemoteTrack, type RemoteTrackPublication,
+  type Participant, type RemoteParticipant, type RemoteTrack, type RemoteTrackPublication,
 } from "livekit-client";
 import { videoHeadroom } from "./leg";
+import { SealedMedia } from "./sealed-media";
 import { Meter, type LegStats } from "./stats";
 import { kindOf, type Measured, type Source, type Transport, type TransportEvents } from "./transport";
 
@@ -27,13 +28,14 @@ const fromSource: Record<Source, Track.Source> = {
 export interface SfuOptions {
   url: string;
   token: string;
-  /** End-to-end encryption, set up by e2ee.ts; undefined when the meeting is not encrypted. */
-  e2ee?: E2EEOptions;
+  /** Encrypt end to end; keys come through mediaKey(). */
+  sealed?: boolean;
 }
 
 export class Sfu implements Transport {
   readonly mode = "sfu" as const;
   readonly room: Room;
+  private sealed?: SealedMedia;
   private local = new Map<Source, MediaStreamTrack | null>();
   private publishing = new Map<Source, MediaStreamTrack>();
   private meter = new Meter();
@@ -43,13 +45,14 @@ export class Sfu implements Transport {
   private ready: Promise<void>;
 
   constructor(private o: SfuOptions, private ev: TransportEvents) {
+    if (o.sealed) this.sealed = new SealedMedia();
     this.room = new Room({
       adaptiveStream: false, // want() decides, from the tiles the page shows
       dynacast: true, // layers nobody receives are not encoded
       // LiveKit's own policy waits up to 7 s between attempts: measured, media came back 8.8 s after an 8 s outage
       // ended. Trying every second for a minute brings people back as soon as their network does.
       reconnectPolicy: { nextRetryDelayInMs: (c) => (c.elapsedMs > 60_000 ? null : c.retryCount === 0 ? 0 : 1000) },
-      e2ee: o.e2ee,
+      e2ee: this.sealed?.options,
       publishDefaults: {
         simulcast: true,
         // LiveKit's own 360p layer is 450 kbit/s at 20 fps: measured with a camera-like picture, its encoder then
@@ -57,13 +60,15 @@ export class Sfu implements Transport {
         videoSimulcastLayers: [new VideoPreset(320, 180, 200_000, 15), new VideoPreset(640, 360, videoHeadroom(360, false), 30)],
         degradationPreference: "balanced",
         screenShareEncoding: { maxBitrate: 3_000_000, maxFramerate: 15 },
-        red: !o.e2ee, // redundant audio; not combined with encryption
+        red: !o.sealed, // redundant audio; not combined with encryption
         dtx: true,
       },
     });
     const r = this.room;
     r.on(RoomEvent.TrackSubscribed, (track: RemoteTrack, pub: RemoteTrackPublication, p: RemoteParticipant) => {
       const s = toSource[pub.source];
+      // In an encrypted meeting everyone's page encrypts: a track the server calls unencrypted isn't from them.
+      if (o.sealed && !pub.isEncrypted) return pub.setSubscribed(false);
       if (s) this.ev.track(p.identity, s, track.mediaStreamTrack);
     });
     r.on(RoomEvent.TrackUnsubscribed, (_t: RemoteTrack, pub: RemoteTrackPublication, p: RemoteParticipant) => {
@@ -90,7 +95,7 @@ export class Sfu implements Transport {
       // connection that could not be restored.
       this.ev.failed(reason === DisconnectReason.ROOM_DELETED || reason === DisconnectReason.PARTICIPANT_REMOVED ? "server_closed" : "server_lost");
     });
-    this.ready = r.connect(o.url, o.token, { autoSubscribe: true }).then(async () => {
+    this.ready = (o.sealed ? r.setE2EEEnabled(true) : Promise.resolve()).then(() => r.connect(o.url, o.token, { autoSubscribe: true })).then(async () => {
       for (const [s, t] of this.local) if (t) await this.publish(s, t);
     }).catch((e: unknown) => {
       if (!this.closed) {
@@ -100,6 +105,11 @@ export class Sfu implements Transport {
       throw e;
     });
     this.ready.catch(() => {});
+  }
+
+  /** The key of one participant, or of this page. */
+  mediaKey(peer: string, raw: Uint8Array, index: number) {
+    this.sealed?.set(peer, raw, index);
   }
 
   setPeers() {
@@ -166,6 +176,6 @@ export class Sfu implements Transport {
   close() {
     this.closed = true;
     clearTimeout(this.downTimer);
-    void this.room.disconnect(false);
+    void this.room.disconnect(false).finally(() => this.sealed?.close());
   }
 }

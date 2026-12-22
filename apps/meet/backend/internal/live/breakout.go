@@ -155,6 +155,10 @@ func (r *Room) breakout(p *Peer, m *In) bool {
 		r.bo.closes = r.bo.closes.Add(time.Duration(add) * time.Minute)
 		r.tellBreakouts()
 	case "breakout_say":
+		if r.cfg.E2EE { // it would be readable here
+			r.send(p, out{T: "refused", Reason: "e2ee", ID: m.T})
+			return true
+		}
 		// To every room, or to one (Value is its number).
 		text := strings.TrimSpace(m.Text)
 		to := 0

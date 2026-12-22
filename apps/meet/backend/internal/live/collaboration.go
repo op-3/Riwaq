@@ -1,6 +1,7 @@
 package live
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -33,6 +34,8 @@ type ChatView struct {
 	Name string `json:"name"`
 	Text string `json:"text"`
 	At   int64  `json:"at"` // ms
+	// Sealed is the message in a meeting encrypted end to end; Text is then empty.
+	Sealed json.RawMessage `json:"sealed,omitempty"`
 }
 
 // Reactions are the approved six, by name; the page draws them.
@@ -131,7 +134,7 @@ func (r *Room) state(p *Peer) RoomState {
 func (r *Room) collaborate(p *Peer, m *In) bool {
 	switch m.T {
 	case "chat":
-		r.say(p, m.Text)
+		r.say(p, m)
 	case "react":
 		r.react(p, m.Value)
 	case "hand":
@@ -157,14 +160,18 @@ func (r *Room) collaborate(p *Peer, m *In) bool {
 	return true
 }
 
-func (r *Room) say(p *Peer, text string) {
-	text = strings.TrimSpace(text)
-	if text == "" || utf8.RuneCountInString(text) > chatMaxRunes || !utf8.ValidString(text) {
-		r.send(p, out{T: "refused", Reason: "invalid", ID: "chat"})
+func (r *Room) say(p *Peer, m *In) {
+	if !p.Who.Runs() && r.rules.Chat != "everyone" {
+		r.send(p, out{T: "refused", Reason: "chat_" + r.rules.Chat, ID: "chat"})
 		return
 	}
-	if !p.Who.Runs() && (r.rules.Chat == "off" || r.rules.Chat == "hosts") {
-		r.send(p, out{T: "refused", Reason: "chat_" + r.rules.Chat, ID: "chat"})
+	if r.cfg.E2EE {
+		r.saySealed(p, m.Sealed)
+		return
+	}
+	text := strings.TrimSpace(m.Text)
+	if text == "" || utf8.RuneCountInString(text) > chatMaxRunes || !utf8.ValidString(text) {
+		r.send(p, out{T: "refused", Reason: "invalid", ID: "chat"})
 		return
 	}
 	r.chatSeq++
@@ -291,6 +298,10 @@ func (r *Room) host(p *Peer, m *In) {
 			}
 		}
 	case "poll_new":
+		if r.cfg.E2EE { // questions and answers would be readable here
+			r.send(p, out{T: "refused", Reason: "e2ee", ID: m.T})
+			return
+		}
 		d := m.Poll
 		if d == nil || len(r.polls) >= pollsMax || !validPoll(d) {
 			r.send(p, out{T: "refused", Reason: "invalid", ID: m.T})

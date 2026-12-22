@@ -286,6 +286,7 @@ export default function Schedule() {
                     <div className="min-w-0 flex-1">
                       <p className="text-small font-medium">{t("details.e2ee")}</p>
                       <p className="text-small text-muted">{t(rules.e2ee === "required" ? "schedule.e2eeRequired" : "schedule.e2eeHint")}</p>
+                      {errText("e2ee") && <p role="alert" className="text-caption text-bad">{errText("e2ee")}</p>}
                     </div>
                     <Switch checked={e2ee} disabled={rules.e2ee === "required"} label={t("details.e2ee")} onChange={setE2ee} />
                   </div>

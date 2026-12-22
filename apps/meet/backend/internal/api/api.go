@@ -48,7 +48,7 @@ type Server struct {
 	Auth func(http.Handler) http.Handler
 	// Visitor names the signed-in person at a meeting's door, where signing in is not required. Unset, it reads
 	// the session; tests name a person instead.
-	Visitor func(*http.Request) string
+	Visitor func(*http.Request) (user, session string)
 }
 
 func (s *Server) Handler() http.Handler {
@@ -199,14 +199,14 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 // visitor is who is at a meeting's door: the signed-in person, or the guest whose pass for this meeting the
 // request carries.
 func (s *Server) visitor(r *http.Request) (meetings.Visitor, error) {
-	var id string
+	var id, key string
 	if s.Visitor != nil {
-		id = s.Visitor(r)
+		id, key = s.Visitor(r)
 	} else if ses, err := s.Sessions.Get(r); err == nil {
-		id = ses.UserID
+		id, key = ses.UserID, ses.Key()
 	}
 	if u, err := uuid.Parse(id); err == nil {
-		return meetings.Visitor{UserID: &u}, nil
+		return meetings.Visitor{UserID: &u, Session: key}, nil
 	}
 	if c, err := r.Cookie(guestCookie(chi.URLParam(r, "code"))); err == nil {
 		g, err := s.Meetings.GuestFor(r.Context(), c.Value)

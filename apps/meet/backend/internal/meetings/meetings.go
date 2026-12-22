@@ -433,6 +433,10 @@ func (s *Service) Update(ctx context.Context, userID, id uuid.UUID, in Input) (M
 			return errStale
 		}
 		in.Kind = m.Kind
+		// A running room stays as it started: people in it hold keys, or don't.
+		if in.E2EE != m.E2ee && s.Rooms != nil && s.Rooms.open(m.ID) {
+			return httpx.Invalid(map[string]string{"e2ee": "live"})
+		}
 		// The rules are those of the organizer, whoever changes the meeting.
 		if err := s.check(&in, pol, media, m.OrganizerID.String(), false); err != nil {
 			return err

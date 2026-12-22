@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -107,5 +108,18 @@ func TestPlacement(t *testing.T) {
 	defer mu.Unlock()
 	if len(moved) != 0 || !p.Available() {
 		t.Fatalf("a server that answers was taken out: %v", moved)
+	}
+}
+
+func TestOriginsForPages(t *testing.T) {
+	p := NewPlacement()
+	at := func(id, url, state string) NodeConfig {
+		return NodeConfig{Server: Server{ID: id, URL: url}, State: state}
+	}
+	p.Set([]NodeConfig{at("a", "wss://media.example:7443/rtc?x=1", Active), at("b", "ws://10.0.0.5:7880", Maintenance), at("c", "wss://off.example", Disabled),
+		at("d", "wss://media.example:7443", Draining), at("e", "wss://bad;script-src *", Active), at("f", "javascript:1", Active)})
+	want := []string{"http://10.0.0.5:7880", "https://media.example:7443", "ws://10.0.0.5:7880", "wss://media.example:7443"}
+	if got := p.Origins(); !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }

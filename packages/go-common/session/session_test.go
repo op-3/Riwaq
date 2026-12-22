@@ -117,16 +117,19 @@ type rig struct {
 	app    *httptest.Server
 	m      *Manager
 	client *http.Client
+	ended  []string // what Config.Ended was told
 }
 
 func newRig(t *testing.T) *rig {
+	r := &rig{}
 	p := newIDP(t)
 	mux := http.NewServeMux()
 	app := httptest.NewServer(mux)
 	t.Cleanup(app.Close)
 	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	box, _ := seal.New(key)
-	m, err := New(Config{App: "admin", BaseURL: app.URL + "/admin", Issuer: p.issuer(), InternalURL: p.issuer(), ClientID: "admin", ClientSecret: "s", MaxAge: time.Hour}, testkit.Valkey(t), box)
+	m, err := New(Config{App: "admin", BaseURL: app.URL + "/admin", Issuer: p.issuer(), InternalURL: p.issuer(), ClientID: "admin", ClientSecret: "s", MaxAge: time.Hour,
+		Ended: func(keys []string) { r.ended = append(r.ended, keys...) }}, testkit.Valkey(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +146,8 @@ func newRig(t *testing.T) *rig {
 	mux.HandleFunc("/auth/backchannel", h(m.Backchannel))
 	mux.Handle("/admin/me", m.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, From(r.Context()).UserID) })))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "page "+r.URL.Path) })
-	return &rig{p, app, m, browser()}
+	r.idp, r.app, r.m, r.client = p, app, m, browser()
+	return r
 }
 
 func browser() *http.Client { jar, _ := cookiejar.New(nil); return &http.Client{Jar: jar} }
@@ -306,11 +310,17 @@ func TestBackchannelLogout(t *testing.T) {
 	if s, _ := r.get(t, "/admin/me"); s != 200 {
 		t.Fatalf("refused tokens ended the session: %d", s)
 	}
+	if len(r.ended) != 0 {
+		t.Fatalf("refused tokens were told as ended sessions: %v", r.ended)
+	}
 	if s := r.backchannel(t, r.idp.sign(t, map[string]any{"sub": "kc-1", "sid": "sid-1", "jti": "1", "events": ev})); s != 200 {
 		t.Fatalf("logout by session: %d", s)
 	}
 	if s, _ := r.get(t, "/admin/me"); s != http.StatusUnauthorized {
 		t.Fatalf("session survived back-channel logout: %d", s)
+	}
+	if len(r.ended) != 1 || !strings.HasPrefix(r.ended[0], "riwaq:admin:session:") {
+		t.Fatalf("told of ended sessions: %v", r.ended)
 	}
 	r.get(t, "/admin/auth/login")
 	if s := r.backchannel(t, r.idp.sign(t, map[string]any{"sub": "kc-1", "jti": "2", "events": ev})); s != 200 {

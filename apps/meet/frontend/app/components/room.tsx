@@ -18,7 +18,7 @@ type Waiting = { id: string; name: string; guest: boolean; reason: "room" | "hos
 type Panel = "people" | "info" | "chat" | "polls" | "host" | "breakouts";
 
 // Reasons the meeting ended for this person that the page shows as such (the rest: they left).
-const OVER = new Set(["removed", "denied", "locked", "full", "ended", "meeting_ended", "ended_by_host", "ended_by_admin", "time_limit", "cancelled"]);
+const OVER = new Set(["removed", "denied", "locked", "full", "ended", "meeting_ended", "ended_by_host", "ended_by_admin", "time_limit", "cancelled", "no_e2ee", "encryption_failed", "no_access", "signed_out"]);
 
 type Props = {
   door: Door;
@@ -206,6 +206,7 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
       onChange: (st) => { if (engine.current === e) setS(st); },
       onMessage,
       probeUrl: `${doorURL(door.code)}/probe`,
+      secret: door.e2ee ? `${door.code}/${where}` : undefined,
     });
     engine.current = e;
     // What the page sends now: from the start in every room (later changes reach it through the effects below).
@@ -222,7 +223,7 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
       else if (x?.back) e.back();
       else e.leave();
     };
-  }, [door.code, onMessage, where]);
+  }, [door.code, door.e2ee, onMessage, where]);
 
 
   useEffect(() => { void engine.current?.setLocal("mic", media.micOn ? media.mic : null); }, [media.mic, media.micOn]);
@@ -327,9 +328,9 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
         </div>
         {panel === "people" && <PeoplePanel s={s} lobby={lobby} runs={runs} locked={locked} send={send} onClose={() => setPanel(null)} />}
         {panel === "info" && <InfoPanel door={door} s={s} onClose={() => setPanel(null)} />}
-        {panel === "chat" && <Side title={t("collab.chat")} onClose={() => setPanel(null)}><ChatPanel chat={collab.chat} rules={collab.rules} runs={runs} selfId={self?.id} send={send} /></Side>}
+        {panel === "chat" && <Side title={t("collab.chat")} onClose={() => setPanel(null)}><ChatPanel chat={collab.chat} secret={door.e2ee} rules={collab.rules} runs={runs} selfId={self?.id} send={send} /></Side>}
         {panel === "polls" && <Side title={t("collab.polls")} onClose={() => setPanel(null)}><PollsPanel polls={collab.polls} runs={runs} send={send} /></Side>}
-        {panel === "breakouts" && runs && bo && where === 0 && <Side title={t("breakout.title")} onClose={() => setPanel(null)}><BreakoutPanel bo={bo} send={send} onJoin={(n) => void goTo(n)} /></Side>}
+        {panel === "breakouts" && runs && bo && where === 0 && <Side title={t("breakout.title")} onClose={() => setPanel(null)}><BreakoutPanel bo={bo} secret={door.e2ee} send={send} onJoin={(n) => void goTo(n)} /></Side>}
         {panel === "host" && runs && <Side title={t("collab.hostControls")} onClose={() => setPanel(null)}><HostControls rules={collab.rules} locked={locked} send={send} people={s.peers} /></Side>}
       </div>
       <Toolbar door={door} media={media} screen={!!screen} runs={runs} panel={panel} people={s.peers.length + 1} waiting={runs ? lobby.length : 0}
@@ -399,7 +400,7 @@ function TopBar({ door, s, locked, pill }: { door: Door; s: EngineState; locked:
   return (
     <header className="flex h-56 shrink-0 items-center justify-between px-24 text-small">
       <div className="flex items-center gap-16">
-        {(door.e2ee || s.mode?.e2ee) && <span className="flex items-center gap-6"><Icon name="shield-check" size={16} />{t("room.encrypted")}</span>}
+        {door.e2ee && <span className="flex items-center gap-6 rounded-pill bg-lav px-12 py-4 text-ink"><Icon name="lock" size={14} />{t("room.encrypted")}</span>}
         {locked && <span className="flex items-center gap-6"><Icon name="lock" size={16} />{t("room.locked")}</span>}
         {pill}
       </div>
@@ -561,9 +562,12 @@ function Toolbar({ door, media, screen, runs, panel, people, waiting, rules, mic
             <Icon name={captions.mine ? "captions" : "captions-off"} size={20} />
           </button>
         )}
+        {door.e2ee && (
+          <button type="button" disabled className={round(true)} aria-label={t("cap.offWithE2ee")} title={t("cap.offWithE2ee")}><Icon name="captions-off" size={20} /></button>
+        )}
         <Menu label={t("room.more")} className="min-w-240" triggerClassName={round(true)} trigger={<Icon name="ellipsis-vertical" size={20} />}
           items={[
-            { label: t("collab.polls"), icon: "vote", onSelect: () => onPanel("polls") },
+            ...(door.e2ee ? [] : [{ label: t("collab.polls"), icon: "vote" as IconName, onSelect: () => onPanel("polls") }]),
             ...(onBreakouts ? [{ label: t("breakout.title"), icon: "split" as IconName, onSelect: onBreakouts }] : []),
             ...(onRecord ? [{ label: t(recording ? "rec.stop" : "rec.record"), icon: (recording ? "square" : "circle-dot") as IconName, onSelect: onRecord }] : []),
             ...(captions?.mine ? [{ label: t("cap.title"), icon: "captions" as IconName, onSelect: captions.onSettings }] : []),
@@ -696,7 +700,22 @@ function InfoPanel({ door, s, onClose }: { door: Door; s: EngineState; onClose: 
         <div><dt className="text-muted">{t("room.link")}</dt><dd className="mt-4 break-all" dir="ltr">{link}</dd></div>
         <div><dt className="text-muted">{t("room.code")}</dt><dd className="mt-4" dir="ltr">{door.code.replaceAll("-", " ")}</dd></div>
         <div><dt className="text-muted">{t("room.connection")}</dt><dd className="mt-4">{mode ? t(`room.mode_${mode}`) : t("room.mode_none")}</dd></div>
-        {(door.e2ee || s.mode?.e2ee) && <div className="flex items-center gap-8"><Icon name="shield-check" size={16} />{t("room.encryptedHint")}</div>}
+        {door.e2ee && (
+          <div>
+            <dt className="text-muted">{t("details.security")}</dt>
+            <dd className="mt-4 flex flex-col gap-8">
+              <span className="flex items-center gap-8 font-medium"><Icon name="lock" size={16} />{t("room.encrypted")}</span>
+              <span className="text-muted">{t("room.encryptedHint")}</span>
+              {s.securityCode && s.peers.length > 0 && <>
+                <span>{t("room.securityCode")}</span>
+                <span dir="ltr" className="grid grid-cols-4 gap-x-12 gap-y-4 rounded-md bg-canvas px-14 py-10 text-center font-medium tabular-nums" data-testid="security-code">
+                  {s.securityCode.split(" ").map((g, i) => <span key={i}>{g}</span>)}
+                </span>
+                <span className="text-muted">{t("room.securityCodeHint")}</span>
+              </>}
+            </dd>
+          </div>
+        )}
       </dl>
       <Button kind="secondary" icon="copy" className="mt-16" onClick={() => void copy()}>{t("meeting.copy")}</Button>
     </Side>

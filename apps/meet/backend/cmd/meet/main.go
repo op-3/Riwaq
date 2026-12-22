@@ -149,12 +149,6 @@ func serve(ctx context.Context, e *env.Reader) error {
 			return err
 		}
 	}
-	var pages http.Handler
-	if dir := e.String("STATIC_DIR", ""); dir != "" {
-		if pages, err = httpx.Static(os.DirFS(filepath.Join(dir, build))); err != nil {
-			return err
-		}
-	}
 	box, err := seal.New(key)
 	if err != nil {
 		return err
@@ -169,8 +163,10 @@ func serve(ctx context.Context, e *env.Reader) error {
 		return fmt.Errorf("valkey: %w", err)
 	}
 	defer kv.Close()
+	var rooms *meetings.Rooms
 	sessions, err := session.New(session.Config{App: "meet", BaseURL: publicURL, Issuer: issuer, InternalURL: kcURL + "/realms/riwaq",
-		ClientID: "riwaq-meet", ClientSecret: clientSecret, MaxAge: maxAge}, kv, box)
+		ClientID: "riwaq-meet", ClientSecret: clientSecret, MaxAge: maxAge,
+		Ended: func(keys []string) { rooms.SessionsEnded(keys) }}, kv, box)
 	if err != nil {
 		return err
 	}
@@ -185,8 +181,14 @@ func serve(ctx context.Context, e *env.Reader) error {
 		return err
 	}
 	place := media.NewPlacement()
+	var pages http.Handler
+	if dir := e.String("STATIC_DIR", ""); dir != "" {
+		if pages, err = httpx.Static(os.DirFS(filepath.Join(dir, build)), place.Origins); err != nil {
+			return err
+		}
+	}
 	relays := &media.LiveRelays{}
-	rooms := &meetings.Rooms{Service: svc, Media: place, Relay: relays, Tickets: &live.Tickets{}, Log: slog.Default()}
+	rooms = &meetings.Rooms{Service: svc, Media: place, Relay: relays, Tickets: &live.Tickets{}, Log: slog.Default()}
 	svc.Rooms = rooms
 	place.Moved = rooms.ServerLost
 	if driveURL != "" && recDir != "" {
@@ -218,6 +220,7 @@ func serve(ctx context.Context, e *env.Reader) error {
 		}
 	}()
 	go place.Watch(ctx, 5*time.Second)
+	go rooms.Watch(ctx, 5*time.Second)
 	client := &http.Client{Timeout: 30 * time.Second}
 	go svc.Deliver(ctx, &meetings.AuditSender{URL: feedURL, Secret: feedSecret, Client: client},
 		&meetings.MailSender{URL: feedURL, Secret: feedSecret, Client: client})

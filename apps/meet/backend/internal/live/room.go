@@ -26,6 +26,7 @@ type Identity struct {
 	Name    string
 	Role    Role
 	Guest   bool
+	Session string // the sign-in session they came with (session.Session.Key); empty for a guest
 }
 
 // key is the same for every connection of one person.
@@ -157,8 +158,9 @@ type Peer struct {
 func (p *Peer) Waiting() bool { return p.waiting != "" }
 
 func (p *Peer) view() PeerView {
-	v := PeerView{ID: p.ID, User: p.Who.User, Name: p.Who.Name, Role: p.Who.Role, Guest: p.Who.Guest, Media: p.media,
+	v := PeerView{ID: p.ID, Name: p.Who.Name, Role: p.Who.Role, Guest: p.Who.Guest, Media: p.media,
 		Hand: p.hand, Joined: p.joined.UnixMilli(), Away: !p.away.IsZero()}
+	v.Key = p.caps.Key
 	if p.report != nil {
 		v.Quality, v.Cause = p.report.Quality, p.report.Cause
 	}
@@ -362,19 +364,26 @@ func token() string {
 
 func (r *Room) join(q *joinReq) {
 	now := r.cfg.Now()
+	if !r.cfg.E2EE {
+		q.caps.Key = ""
+	} else if !q.caps.E2EE || !publicKey(q.caps.Key) {
+		q.reply <- Out{Refused: "no_e2ee"} // this browser can't take part in an encrypted meeting
+		return
+	}
 	r.used = true
 	if q.resume != "" {
 		if p := r.resumeWaiting(q); p != nil {
 			return
 		}
 		for _, p := range r.peers {
-			if p.resume == q.resume && p.Who.key() == q.who.key() {
+			if p.resume == q.resume && p.Who.key() == q.who.key() && p.caps.Key == q.caps.Key {
 				// The page came back: same participant, new connection. The old one is told to close.
 				select {
 				case p.kick <- "replaced":
 				default:
 				}
 				p.out, p.kick = make(chan []byte, 512), make(chan string, 1)
+				p.Who.Session = q.who.Session // they may have signed in again meanwhile
 				p.away = time.Time{}
 				p.caps = q.caps
 				q.reply <- Out{Peer: p, Send: p.out, Kick: p.kick}
@@ -483,7 +492,7 @@ func (r *Room) remove(p *Peer, reason string) {
 	default:
 	}
 	r.broadcast("", out{T: "leave", ID: p.ID, Reason: reason})
-	if r.cfg.Gone != nil && (reason == "left" || reason == "removed") {
+	if r.cfg.Gone != nil && (reason == "left" || reason == "removed" || reason == "no_access" || reason == "signed_out") {
 		r.cfg.Gone(p.Who, reason)
 	}
 	if r.cfg.Events != nil {
@@ -594,9 +603,13 @@ func (r *Room) handle(p *Peer, m *In) {
 	switch m.T {
 	case "signal":
 		r.signal(p, m)
+	case "keys":
+		r.passKeys(p, m.Keys)
 	case "caps":
 		if m.Caps != nil {
+			key := p.caps.Key // stays the same for the whole visit: the others hold it
 			p.caps = *m.Caps
+			p.caps.Key = key
 			if r.mode.Mode == "" || r.mode.Reason == "no_mode_possible" || r.mode.Reason == "no_host_device" {
 				r.reconsider("caps")
 			}

@@ -12,6 +12,8 @@ export interface Caps {
   battery: "charging" | "battery" | "unknown";
   forward: boolean;
   e2ee: boolean;
+  /** This page's public key, in a meeting encrypted end to end. */
+  key?: string;
 }
 
 export interface MediaState {
@@ -22,7 +24,6 @@ export interface MediaState {
 
 export interface PeerView {
   id: string;
-  user?: string;
   name: string;
   role: Role;
   guest: boolean;
@@ -32,6 +33,8 @@ export interface PeerView {
   hand?: number;
   joined: number;
   away?: boolean;
+  /** Their public key, in a meeting encrypted end to end. */
+  key?: string;
 }
 
 export interface ModeView {

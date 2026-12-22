@@ -61,6 +61,17 @@ func (t *Tickets) Use(k string) (Ticket, bool) {
 	return v, true
 }
 
+// Forget drops the unused tickets of the people it is true for.
+func (t *Tickets) Forget(who func(Identity) bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for k, v := range t.m {
+		if who(v.Who) {
+			delete(t.m, k)
+		}
+	}
+}
+
 type hello struct {
 	T      string `json:"t"`
 	Caps   Caps   `json:"caps"`

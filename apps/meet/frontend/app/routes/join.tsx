@@ -1,5 +1,6 @@
 import mark from "@riwaq/assets/brand/logo/riwaq-mark-dark.svg";
 import denied from "@riwaq/assets/illustrations/access-denied.svg";
+import offline from "@riwaq/assets/illustrations/no-connection.svg";
 import noResults from "@riwaq/assets/illustrations/no-results.svg";
 import clockArt from "@riwaq/assets/illustrations/session-expired.svg";
 import lockArt from "@riwaq/assets/illustrations/private-files.svg";
@@ -7,11 +8,12 @@ import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } f
 import { Link, useLoaderData, useParams, useRevalidator } from "react-router";
 import { ApiError } from "@riwaq/api-client";
 import { useI18n } from "@riwaq/i18n";
-import { Avatar, Button, ButtonLink, Field, Icon, IconTile, Spinner, StateMessage, TextInput, cx } from "@riwaq/ui";
+import { Avatar, Button, ButtonLink, Field, Icon, IconTile, Spinner, StateMessage, TextInput, cx, useToast } from "@riwaq/ui";
 import { DeviceDialog, Preview } from "../components/preview";
 import { failure } from "../components/problem";
 import { api, cleanCode, door, signIn, type Door, type Preferences } from "../lib/api";
 import { useLocalMedia } from "../lib/devices";
+import { canEncrypt } from "../lib/support";
 import { clock, dayKey, shortDay } from "../lib/time";
 
 // The meeting itself loads only for someone who goes in.
@@ -37,6 +39,7 @@ export default function Join() {
   const { door: d, prefs } = useLoaderData<typeof clientLoader>();
   if (!d) return <Page><Gone reason="not_found" /></Page>;
   if (d.state === "refused") return <Page door={d}><Gone reason={d.reason ?? "not_found"} /></Page>;
+  if (d.e2ee && !canEncrypt()) return <Page door={d}><CantEncrypt code={d.code} /></Page>;
   if (d.state === "sign_in" && !d.guests) return <Page door={d}><SignInToJoin door={d} /></Page>;
   return <Lobby door={d} prefs={prefs} />;
 }
@@ -66,16 +69,17 @@ const GONE: Record<string, { art: string; key: string }> = {
   ended: { art: clockArt, key: "ended" }, guests_not_allowed: { art: denied, key: "guestsNotAllowed" },
   invited_only: { art: denied, key: "invitedOnly" }, no_access: { art: denied, key: "noAccess" },
   locked: { art: lockArt, key: "locked" }, full: { art: denied, key: "full" }, removed: { art: denied, key: "removed" },
-  denied: { art: denied, key: "denied" }, ended_by_host: { art: clockArt, key: "endedByHost" }, time_limit: { art: clockArt, key: "timeLimit" },
+  no_e2ee: { art: lockArt, key: "noE2ee" }, encryption_failed: { art: lockArt, key: "encryptionFailed" }, connection_lost: { art: offline, key: "connectionLost" },
+  signed_out: { art: denied, key: "signedOut" }, denied: { art: denied, key: "denied" }, ended_by_host: { art: clockArt, key: "endedByHost" }, time_limit: { art: clockArt, key: "timeLimit" },
 };
 
 /** A meeting the visitor can't go into, and why. */
-export function Gone({ reason, again }: { reason: string; again?: () => void }) {
+export function Gone({ reason, again, againLabel }: { reason: string; again?: () => void; againLabel?: string }) {
   const { t } = useI18n();
   const g = GONE[reason] ?? GONE.not_found!;
   return (
     <StateMessage art={g.art} title={t(`gone.${g.key}`)}
-      actions={<>{again && <Button kind="secondary" icon="rotate-ccw" onClick={again}>{t("join.askAgain")}</Button>}<ButtonLink to="/">{t("join.backToMeet")}</ButtonLink></>}>
+      actions={<>{again && <Button kind="secondary" icon="rotate-ccw" onClick={again}>{againLabel ?? t("join.askAgain")}</Button>}<ButtonLink to="/">{t("join.backToMeet")}</ButtonLink></>}>
       {t(`gone.${g.key}Hint`)}
     </StateMessage>
   );
@@ -90,6 +94,23 @@ function SignInToJoin({ door: d }: { door: Door }) {
       {d.title && <p className="mt-6 text-body"><bdi>{d.title}</bdi></p>}
       <p className="mt-6 text-body text-muted">{t("join.signInHint")}</p>
       <Button className="mt-20" icon="log-in" onClick={() => signIn(`/${d.code}`)}>{t("join.signIn")}</Button>
+    </div>
+  );
+}
+
+/** The meeting is encrypted end to end and this browser can't do that: said before anyone is asked for a camera. */
+function CantEncrypt({ code }: { code: string }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(`${location.origin}${import.meta.env.BASE_URL}${code}`); toast({ tone: "ok", text: t("meeting.copied") }); } catch { /* the address bar has it */ }
+  };
+  return (
+    <div className="flex max-w-420 flex-col items-center text-center">
+      <IconTile icon="lock-keyhole" size={56} />
+      <h1 className="mt-20 text-section">{t("join.cantEncrypt")}</h1>
+      <p className="mt-6 text-body text-muted">{t("join.cantEncryptHint")}</p>
+      <Button className="mt-20" kind="secondary" icon="copy" onClick={() => void copy()}>{t("join.copyLink")}</Button>
     </div>
   );
 }
@@ -203,5 +224,6 @@ function Left({ reason, again }: { reason: string; again: () => void }) {
         {t("join.youLeftHint")}
       </StateMessage>
     );
-  return <Gone reason={reason} again={reason === "denied" ? again : undefined} />;
+  return <Gone reason={reason} again={["denied", "connection_lost", "encryption_failed"].includes(reason) ? again : undefined}
+    againLabel={reason === "denied" ? undefined : t("join.rejoin")} />;
 }

@@ -65,7 +65,7 @@ func room(t *testing.T, cfg Config) (*Room, *recorder) {
 
 func enter(t *testing.T, r *Room, who Identity, wait bool) (*member, string) {
 	t.Helper()
-	o, ok := r.Join(context.Background(), who, Caps{}, "", wait)
+	o, ok := r.Join(context.Background(), who, Caps{E2EE: true, Key: pageKey(1)}, "", wait)
 	if !ok {
 		return nil, o.Refused
 	}

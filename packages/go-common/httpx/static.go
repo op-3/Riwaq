@@ -23,7 +23,10 @@ var inlineScript = regexp.MustCompile(`(?s)<script([^>]*)>(.*?)</script>`)
 // The page is sent with a content security policy that allows scripts, styles, fonts and pictures from the
 // product's own address only. The few scripts written into the page by the build are allowed by their hash,
 // so a script that is injected into the page some other way does not run.
-func Static(files fs.FS) (http.Handler, error) {
+//
+// connect, if given, returns the other origins the page may connect to now (Meet: its media servers), asked for each
+// time the page is sent.
+func Static(files fs.FS, connect ...func() []string) (http.Handler, error) {
 	page, err := fs.ReadFile(files, "index.html")
 	if err != nil {
 		return nil, fmt.Errorf("static: %w", err)
@@ -36,8 +39,6 @@ func Static(files fs.FS) (http.Handler, error) {
 		}
 	}
 	policy := "default-src 'self'; " + scripts + "; style-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-	sum := sha256.Sum256(page)
-	tag := `"` + hex.EncodeToString(sum[:8]) + `"`
 	server := http.FileServerFS(files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -60,6 +61,15 @@ func Static(files fs.FS) (http.Handler, error) {
 				return
 			}
 		}
+		policy := policy
+		for _, f := range connect {
+			if to := f(); len(to) > 0 {
+				policy += "; connect-src 'self' " + strings.Join(to, " ")
+			}
+		}
+		// The policy is part of the tag: a page kept by the browser never stays with an older one.
+		sum := sha256.Sum256(append([]byte(policy+"\n"), page...))
+		tag := `"` + hex.EncodeToString(sum[:8]) + `"`
 		h.Set("Cache-Control", "no-cache")
 		h.Set("Content-Security-Policy", policy)
 		h.Set("Content-Type", "text/html; charset=utf-8")

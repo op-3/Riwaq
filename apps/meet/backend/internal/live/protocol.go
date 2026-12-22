@@ -21,10 +21,13 @@ type In struct {
 	Poll   *PollDraft  `json:"poll,omitempty"` // poll_new
 	PollID int         `json:"pollId,omitempty"`
 	// vote: the options chosen, by index
-	Choices  []int         `json:"choices,omitempty"`
-	Rules    *Rules        `json:"rules,omitempty"`
-	Breakout *BreakoutPlan `json:"breakout,omitempty"` // breakout_open
-	Rooms    []BreakoutIn  `json:"rooms,omitempty"`
+	Choices []int `json:"choices,omitempty"`
+	// Encrypted end to end: a chat message only the people in the meeting can read, and one sealed key per person.
+	Sealed   json.RawMessage            `json:"sealed,omitempty"`
+	Keys     map[string]json.RawMessage `json:"keys,omitempty"`
+	Rules    *Rules                     `json:"rules,omitempty"`
+	Breakout *BreakoutPlan              `json:"breakout,omitempty"` // breakout_open
+	Rooms    []BreakoutIn               `json:"rooms,omitempty"`
 }
 
 // MediaState is what a participant sends: their own choice, not something anyone else can switch on.
@@ -84,7 +87,6 @@ type ICEServer struct {
 // PeerView is a participant as the others see them.
 type PeerView struct {
 	ID      string     `json:"id"`
-	User    string     `json:"user,omitempty"` // the Riwaq ID, empty for a guest
 	Name    string     `json:"name"`
 	Role    Role       `json:"role"`
 	Guest   bool       `json:"guest"`
@@ -94,6 +96,7 @@ type PeerView struct {
 	Hand    int64      `json:"hand,omitempty"` // when the hand went up (ms), for the order
 	Joined  int64      `json:"joined"`
 	Away    bool       `json:"away,omitempty"` // connection lost, waiting for them to come back
+	Key     string     `json:"key,omitempty"`  // their public key, in a meeting encrypted end to end
 }
 
 // ModeView tells the pages how to connect. Epoch grows with every change; anything about an older epoch is stale.

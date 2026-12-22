@@ -146,7 +146,8 @@ export function AssignBoard({ count, people, onCancel, onOpen }: { count: number
 }
 
 /** The hosts' panel while the rooms are open. */
-export function BreakoutPanel({ bo, send, onJoin }: { bo: Breakouts; send: (m: object) => void; onJoin: (n: number) => void }) {
+/** In an encrypted meeting there are no messages to rooms: the server passing them on could read them. */
+export function BreakoutPanel({ bo, secret, send, onJoin }: { bo: Breakouts; secret: boolean; send: (m: object) => void; onJoin: (n: number) => void }) {
   const { t } = useI18n();
   const [to, setTo] = useState<number | null>(null); // a room the host writes to
   const [text, setText] = useState("");
@@ -177,17 +178,17 @@ export function BreakoutPanel({ bo, send, onJoin }: { bo: Breakouts; send: (m: o
             ) : (
               <div className="flex gap-8 pt-12">
                 <Button kind="secondary" onClick={() => onJoin(r.n)}>{t("breakout.join")}</Button>
-                <Button kind="ghost" onClick={() => { setTo(r.n); setText(""); }}>{t("breakout.message")}</Button>
+                {!secret && <Button kind="ghost" onClick={() => { setTo(r.n); setText(""); }}>{t("breakout.message")}</Button>}
               </div>
             )}
           </li>
         ))}
       </ul>
-      <form onSubmit={(e) => say(e, 0)} className="relative">
+      {!secret && <form onSubmit={(e) => say(e, 0)} className="relative">
         <Icon name="megaphone" size={16} className="pointer-events-none absolute start-12 top-14 text-muted" />
         <TextInput className="ps-36" maxLength={2000} value={to === null ? text : ""} onChange={(e) => { setTo(null); setText(e.target.value); }}
           aria-label={t("breakout.messageAll")} placeholder={t("breakout.messageAll")} />
-      </form>
+      </form>}
       <div className="flex gap-8">
         {bo.closes && <Button kind="secondary" icon="plus" className="flex-1" onClick={() => send({ t: "breakout_time", value: "5" })}>{t("breakout.addTime")}</Button>}
         <Button kind="danger" className="flex-1" onClick={() => send({ t: "breakout_close" })}>{t("breakout.close")}</Button>

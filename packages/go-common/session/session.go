@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,6 +42,9 @@ type Config struct {
 	MaxAge       time.Duration // absolute limit whatever Keycloak says
 	// SignedIn is told about each new session and its browser. A failure there never stops a sign-in.
 	SignedIn func(ctx context.Context, sid, userAgent string)
+	// Ended is told which sessions (Session.Key) were ended on purpose: signed out here or elsewhere, or ended by an
+	// administrator. It is not told about sessions that ran out.
+	Ended func(keys []string)
 }
 
 // Session is what handlers may see. Tokens stay inside the package.
@@ -58,6 +62,9 @@ type Session struct {
 
 	key string // Valkey key, also identifies the session for "sign out this one"
 }
+
+// Key names this session on the server, for Config.Ended. It is not a credential: the cookie can't be made from it.
+func (s *Session) Key() string { return s.key }
 
 type record struct {
 	Session
@@ -428,6 +435,7 @@ func (m *Manager) Logout(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		m.drop(r.Context(), key)
+		m.ended(key)
 	}
 	m.setCookie(w, "session", "", -1)
 	httpx.JSON(w, http.StatusOK, map[string]string{"redirect": m.cfg.Issuer + "/protocol/openid-connect/logout?" + q.Encode()})
@@ -476,10 +484,17 @@ func (m *Manager) endIndex(ctx context.Context, index string) error {
 	if err != nil && !valkey.IsValkeyNil(err) {
 		return fmt.Errorf("session: logout: %w", err)
 	}
-	if err := m.kv.Do(ctx, m.kv.B().Del().Key(append(keys, index)...).Build()).Error(); err != nil {
+	if err := m.kv.Do(ctx, m.kv.B().Del().Key(append(slices.Clone(keys), index)...).Build()).Error(); err != nil {
 		return fmt.Errorf("session: logout: %w", err)
 	}
+	m.ended(keys...)
 	return nil
+}
+
+func (m *Manager) ended(keys ...string) {
+	if m.cfg.Ended != nil && len(keys) > 0 {
+		m.cfg.Ended(keys)
+	}
 }
 
 // EndAll removes every local session of a person (by Keycloak subject) at once.

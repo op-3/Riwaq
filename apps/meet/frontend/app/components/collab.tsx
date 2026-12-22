@@ -8,7 +8,7 @@ import type { PeerView, ServerMessage } from "../media/types";
 import { clock } from "../lib/time";
 
 export type Rules = { share: "everyone" | "hosts"; chat: "everyone" | "hosts" | "off"; reactions: boolean; unmute: boolean };
-export type ChatLine = { id: number; from: string; name: string; text: string; at: number };
+export type ChatLine = { id: number; from: string; name: string; text: string; at: number; unreadable?: boolean };
 export type Poll = {
   id: number; question: string; options: string[]; multiple: boolean; anonymous: boolean; open: boolean; shared: boolean;
   answered: number; counts?: number[]; voters?: (string[] | null)[]; mine?: number[];
@@ -89,7 +89,7 @@ export function ReactionBar({ onPick }: { onPick: (what: string) => void }) {
   );
 }
 
-export function ChatPanel({ chat, rules, runs, selfId, send }: { chat: ChatLine[]; rules: Rules; runs: boolean; selfId?: string; send: (m: object) => void }) {
+export function ChatPanel({ chat, secret, rules, runs, selfId, send }: { chat: ChatLine[]; secret: boolean; rules: Rules; runs: boolean; selfId?: string; send: (m: object) => void }) {
   const { t, lang } = useI18n();
   const [text, setText] = useState("");
   const end = useRef<HTMLDivElement>(null);
@@ -112,7 +112,7 @@ export function ChatPanel({ chat, rules, runs, selfId, send }: { chat: ChatLine[
           return (
             <li key={c.id} className={cx("flex flex-col", mine ? "items-end" : "items-start")}>
               {first && <p className="mb-4 text-caption"><span className="font-medium"><bdi>{mine ? t("room.you") : c.name}</bdi></span> <span className="text-muted" dir="ltr">{clock(lang, new Date(c.at))}</span></p>}
-              <p dir="auto" className={cx("max-w-[85%] rounded-md px-12 py-8 text-small whitespace-pre-wrap break-words", mine ? "bg-lav-soft" : "bg-canvas")}>{c.text}</p>
+              <p dir="auto" className={cx("max-w-[85%] rounded-md px-12 py-8 text-small whitespace-pre-wrap break-words", mine ? "bg-lav-soft" : "bg-canvas", c.unreadable && "text-muted")}>{c.unreadable ? t("collab.unreadable") : c.text}</p>
             </li>
           );
         })}
@@ -120,10 +120,10 @@ export function ChatPanel({ chat, rules, runs, selfId, send }: { chat: ChatLine[
       </ol>
       <form onSubmit={submit} className="mt-12 flex items-center gap-8 rounded-pill ps-16 pe-4 ring-1 ring-line-2">
         <TextInput aria-label={t("collab.messageEveryone")} placeholder={may ? t("collab.messageEveryone") : t(rules.chat === "off" ? "collab.chatOff" : "collab.chatHosts")}
-          value={text} disabled={!may} maxLength={2000} onChange={(e) => setText(e.target.value)} dir="auto" className="ring-0 focus:ring-0 px-0" />
+          value={text} disabled={!may} maxLength={2000} onChange={(e) => setText(e.target.value)} dir="auto" className="px-0! ring-0! focus:ring-0!" />
         <IconButton type="submit" icon="send" label={t("collab.send")} disabled={!may || !text.trim()} />
       </form>
-      <p className="mt-8 text-caption text-muted">{t("collab.chatKept")}</p>
+      <p className="mt-8 text-caption text-muted">{t(secret ? "collab.chatSecret" : "collab.chatKept")}</p>
     </div>
   );
 }

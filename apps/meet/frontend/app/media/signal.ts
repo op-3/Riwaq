@@ -18,7 +18,7 @@ export interface SignalOptions {
 
 // The reasons the server gives when it closes for good; no reconnecting after these.
 const final = new Set(["left", "removed", "ended", "replaced", "meeting_ended", "host_left_for_good", "denied", "locked", "full",
-  "ended_by_host", "ended_by_admin", "time_limit", "moved", "breakout_closed"]);
+  "ended_by_host", "ended_by_admin", "time_limit", "moved", "breakout_closed", "no_e2ee", "no_access", "signed_out"]);
 
 // The heartbeat: a ping every BEAT; a socket silent for SILENT is replaced.
 const BEAT = 2000;

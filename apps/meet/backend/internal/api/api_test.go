@@ -79,11 +79,16 @@ type world struct {
 	url    string
 	pool   *pgxpool.Pool
 	client *http.Client // keeps a guest's cookies
+	svc    *meetings.Service
+	rooms  *meetings.Rooms
+	place  *media.Placement
+	feed   *feed
+	reader *directory.Reader
 }
 
 // start runs Meet against a fresh database; with, if given, adds to its meeting rooms (a media server, recording).
 // testPages serves the built pages, for browser tests (browser_test.go).
-var testPages http.Handler
+var testPages func(connect func() []string) http.Handler
 
 func start(t *testing.T, with ...func(*meetings.Rooms, *media.Placement)) *world {
 	ctx := context.Background()
@@ -125,12 +130,18 @@ func start(t *testing.T, with ...func(*meetings.Rooms, *media.Placement)) *world
 	place := media.NewPlacement() // no media server: meetings of two connect directly
 	rooms := &meetings.Rooms{Service: svc, Media: place, Relay: &media.LiveRelays{}, Tickets: &live.Tickets{}, Log: slog.Default()}
 	svc.Rooms = rooms
-	for _, f := range with {
-		f(rooms, place)
+	for _, add := range with {
+		add(rooms, place)
 	}
-	w := &world{t: t, ctx: ctx, pool: pool}
-	srv := &Server{Directory: reader, Meetings: svc, Tickets: rooms.Tickets, Limits: &limit.Limiter{Off: true}, Static: testPages, Ready: func(context.Context) error { return nil },
-		Visitor: func(r *http.Request) string { return r.Header.Get("X-Test-User") },
+	w := &world{t: t, ctx: ctx, pool: pool, svc: svc, rooms: rooms, place: place, feed: f, reader: reader}
+	var static http.Handler
+	if testPages != nil {
+		static = testPages(place.Origins)
+	}
+	srv := &Server{Directory: reader, Meetings: svc, Tickets: rooms.Tickets, Limits: &limit.Limiter{Off: true}, Static: static, Ready: func(context.Context) error { return nil },
+		Visitor: func(r *http.Request) (string, string) {
+			return r.Header.Get("X-Test-User"), r.Header.Get("X-Test-Session")
+		},
 		Auth: func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 				user := r.Header.Get("X-Test-User")

@@ -27,8 +27,9 @@ const GuestLife = 12 * time.Hour
 // Visitor is who is at a meeting's door: someone signed in to Riwaq, a guest with a pass for this meeting, or
 // nobody known yet.
 type Visitor struct {
-	UserID *uuid.UUID
-	Guest  *db.Guest
+	UserID  *uuid.UUID
+	Session string // the session they are signed in with
+	Guest   *db.Guest
 }
 
 // Door is what the pre-join page needs to know about a meeting, for one visitor.
@@ -90,7 +91,7 @@ func (s *Service) admit(pol policy.Policy, m db.Meeting, invitees []db.Invitee, 
 		}
 		you, _ := role(m, invitees, *v.UserID)
 		p, _ := s.Directory.Person(uid)
-		a := admission{who: live.Identity{User: uid, Name: p.Name(), Role: live.RoleMember}}
+		a := admission{who: live.Identity{User: uid, Name: p.Name(), Role: live.RoleMember, Session: v.Session}}
 		switch {
 		case you == "organizer":
 			a.who.Role = live.RoleHost
@@ -163,7 +164,12 @@ func (s *Service) Door(ctx context.Context, code string, v Visitor) (Door, error
 	if a.reason == "not_found" || a.reason == "invited_only" && v.UserID == nil {
 		return Door{Code: code, State: "refused", Reason: "not_found"}, nil
 	}
-	// The meeting's name is shown to whoever may come in, or may ask to as a guest.
+	// The meeting's name, time and organizer are shown to whoever may come in, or may ask to as a guest: not to
+	// someone refused, nor to a visitor who has to sign in first, who may have guessed the code.
+	if a.state == "refused" || a.state == "sign_in" && !d.Guests {
+		d.E2EE = m.E2ee && a.state == "sign_in" // the page says at once when a browser can't join
+		return d, nil
+	}
 	d.MeetingID, d.Title, d.StartsAt, d.TimeZone, d.E2EE, d.Settings = m.ID.String(), m.Title, m.StartsAt, m.TimeZone, m.E2ee, settingsOf(m.Settings)
 	if m.Minutes != nil {
 		d.Minutes = int(*m.Minutes)
@@ -407,6 +413,64 @@ func (rs *Rooms) End(meeting uuid.UUID, why string) bool {
 	return true
 }
 
+// expel closes the connections, in every meeting running now, of people who may no longer be in one.
+func (rs *Rooms) expel(why func(live.Identity) string) {
+	rs.Tickets.Forget(func(who live.Identity) bool { return why(who) != "" })
+	rs.mu.Lock()
+	rooms := make([]*live.Room, 0, len(rs.m))
+	for _, lr := range rs.m {
+		rooms = append(rooms, lr.room)
+	}
+	rs.mu.Unlock()
+	for _, r := range rooms {
+		r.Do(func(r *live.Room) { r.Expel(why) })
+	}
+}
+
+// SessionsEnded takes the people who came with these sign-in sessions out of their meetings: they signed out, or an
+// administrator ended the session. A session that only ran out during a long meeting ends nobody's meeting.
+func (rs *Rooms) SessionsEnded(keys []string) {
+	rs.expel(func(who live.Identity) string {
+		if who.Session != "" && slices.Contains(keys, who.Session) {
+			return "signed_out"
+		}
+		return ""
+	})
+}
+
+// CheckAccess takes out of running meetings whoever may no longer use Meet (suspended, deleted, access removed), and
+// guests once the organization no longer lets guests in. The door already refuses them; this is for who is inside.
+func (rs *Rooms) CheckAccess(ctx context.Context) error {
+	pol, _, err := rs.Service.Rules(ctx)
+	if err != nil {
+		return err
+	}
+	now := rs.Service.now()
+	rs.expel(func(who live.Identity) string {
+		if who.Guest && pol.Guests || !who.Guest && rs.Service.Directory.MayOpen(App, who.User, now).Allowed {
+			return ""
+		}
+		return "no_access"
+	})
+	return nil
+}
+
+// Watch checks access every so often until ctx ends.
+func (rs *Rooms) Watch(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := rs.CheckAccess(ctx); err != nil && ctx.Err() == nil {
+				slog.ErrorContext(ctx, "checking who may stay in meetings", "error", err)
+			}
+		}
+	}
+}
+
 // Running is every meeting running now, for administrators.
 type Running struct {
 	MeetingID string    `json:"meetingId"`
@@ -438,6 +502,12 @@ func (rs *Rooms) Running() []Running {
 		}
 	}
 	return out
+}
+
+// open is whether the meeting has a room now, from the moment someone may enter it: before its session is recorded.
+func (rs *Rooms) open(id uuid.UUID) bool {
+	st, ok := rs.state(id)
+	return ok && !st.ended
 }
 
 // Live is a meeting running now, for lists.

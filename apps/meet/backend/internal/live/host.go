@@ -12,6 +12,8 @@ type Caps struct {
 	Battery    string `json:"battery"`    // charging, battery, unknown
 	Forward    bool   `json:"forward"`    // the page proved it can send a received track on
 	E2EE       bool   `json:"e2ee"`       // encoded transforms are available
+	// Key is this page's public key for this visit, in a meeting encrypted end to end (secrecy.go).
+	Key string `json:"key,omitempty"`
 }
 
 // HostPolicy is who may carry a meeting in host-device mode, from Admin.

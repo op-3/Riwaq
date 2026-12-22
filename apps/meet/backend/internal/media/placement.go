@@ -3,7 +3,9 @@ package media
 import (
 	"context"
 	"log/slog"
+	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -89,6 +91,28 @@ func (p *Placement) Set(cfgs []NodeConfig) {
 	if len(moved) > 0 && p.Moved != nil {
 		go p.Moved(moved)
 	}
+}
+
+// Origins are the addresses pages may connect to: those of the servers a meeting can be on. livekit-client also asks
+// the same address over HTTP why a connection failed.
+func (p *Placement) Origins() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []string
+	for _, n := range p.nodes {
+		u, err := url.Parse(n.cfg.URL)
+		if err != nil || u.Host == "" || n.cfg.State == Disabled || strings.ContainsAny(u.Host, "; ,'\"") {
+			continue
+		}
+		switch u.Scheme {
+		case "ws":
+			out = append(out, "ws://"+u.Host, "http://"+u.Host)
+		case "wss":
+			out = append(out, "wss://"+u.Host, "https://"+u.Host)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func (p *Placement) usable(n *node, extra int) bool {
