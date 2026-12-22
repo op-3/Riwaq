@@ -4,8 +4,8 @@
 #   scripts/routing-test.sh                 both layouts, one after the other
 #   scripts/routing-test.sh single-domain   https://riwaq.localhost:18443/ (Portal), /admin/ and /sso/
 #   scripts/routing-test.sh subdomains      https://portal.riwaq.localhost:18443, https://admin.riwaq.localhost:18443 and https://sso.riwaq.localhost:18443
-#   scripts/routing-test.sh drive           Drive's routes in both layouts, before and after it is installed: the real
-#                                           Caddy files, with stand-ins that say which service answered
+#   scripts/routing-test.sh apps            Drive's and Meet's routes in both layouts, before and after they are
+#                                           installed: the real Caddy files, with stand-ins that say which service answered
 # KEEP=1 leaves the last stack running. Its containers and its one volume are named riwaq-routing-*; removing the
 # stack removes only those, and nothing else on this machine is touched.
 set -euo pipefail
@@ -27,11 +27,11 @@ umask 022
 set -a; . $work/env; set +a
 
 # A certificate authority of this test's own, as an organization would have, and one certificate for all names.
-if ! grep -q drive.riwaq.localhost $work/certs/site.ext 2>/dev/null; then
+if ! grep -q meet.riwaq.localhost $work/certs/site.ext 2>/dev/null; then
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj "/CN=Riwaq routing test authority" \
     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" -keyout $work/certs/ca.key -out $work/certs/ca.pem 2>/dev/null
   openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=riwaq.localhost" -keyout $work/certs/site.key -out $work/certs/site.csr 2>/dev/null
-  printf 'subjectAltName=DNS:riwaq.localhost,DNS:admin.riwaq.localhost,DNS:sso.riwaq.localhost,DNS:portal.riwaq.localhost,DNS:drive.riwaq.localhost\nextendedKeyUsage=serverAuth\n' > $work/certs/site.ext
+  printf 'subjectAltName=DNS:riwaq.localhost,DNS:admin.riwaq.localhost,DNS:sso.riwaq.localhost,DNS:portal.riwaq.localhost,DNS:drive.riwaq.localhost,DNS:meet.riwaq.localhost\nextendedKeyUsage=serverAuth\n' > $work/certs/site.ext
   openssl x509 -req -in $work/certs/site.csr -CA $work/certs/ca.pem -CAkey $work/certs/ca.key -CAcreateserial -days 30 -extfile $work/certs/site.ext -out $work/certs/site.pem 2>/dev/null
   chmod 644 $work/certs/site.key # read by Caddy's user inside the container; the directory is ignored by Git
 fi
@@ -39,14 +39,14 @@ fi
 RIWAQ_SPKI=$(openssl x509 -in $work/certs/site.pem -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl enc -base64)
 export RIWAQ_SPKI RIWAQ_CA="$(pwd -W 2>/dev/null || pwd)/$work/certs/ca.pem"
 
-# Drive's routes. Each stand-in answers "<service> <path>", so the path Drive receives is checked too.
-drive_routes() {
+# The products' routes. Each stand-in answers "<service> <path>", so the path Drive receives is checked too.
+app_routes() {
   local net=riwaq-routing-stub caddy=riwaq-routing-edge failed=0
   docker network create --label riwaq.env=routing-test $net >/dev/null 2>&1 || true
-  for svc in admin portal drive keycloak; do
+  for svc in admin portal drive meet livekit keycloak; do
     docker rm -f "riwaq-routing-$svc-stub" >/dev/null 2>&1 || true
     docker run -d --name "riwaq-routing-$svc-stub" --label riwaq.env=routing-test --network $net --network-alias $svc caddy:2.11.9-alpine \
-      sh -c "printf ':8080 {\n\trespond \"$svc {path}\"\n}\n' > /tmp/stub && exec caddy run --adapter caddyfile --config /tmp/stub" >/dev/null
+      sh -c "printf ':8080, :7880 {\n\trespond \"$svc {path}\"\n}\n' > /tmp/stub && exec caddy run --adapter caddyfile --config /tmp/stub" >/dev/null
   done
   check() { # check LAYOUT_ENV... -- HOST PATH WANT
     local args=() host path want got
@@ -77,11 +77,25 @@ drive_routes() {
   echo "Drive's routes, a domain each, Drive installed"
   layout_file=subdomains.caddy check "${hosts[@]}" RIWAQ_DRIVE_HOST=drive.riwaq.localhost -- drive.riwaq.localhost /api/v1/me "drive /api/v1/me" \
     portal.riwaq.localhost / "portal /" admin.riwaq.localhost / "admin /"
-  docker rm -f $caddy riwaq-routing-admin-stub riwaq-routing-portal-stub riwaq-routing-drive-stub riwaq-routing-keycloak-stub >/dev/null 2>&1
+  # Of the media server only the way into a meeting is reachable: never its interface for programs.
+  echo "Meet's routes, one domain, Meet not installed"
+  layout_file=single-domain.caddy check RIWAQ_SITE=riwaq.localhost RIWAQ_APPS=drive -- riwaq.localhost /meet/ "portal /meet/" riwaq.localhost /meet/media/rtc "portal /meet/media/rtc"
+  echo "Meet's routes, one domain, Meet without a media server"
+  layout_file=single-domain.caddy check RIWAQ_SITE=riwaq.localhost RIWAQ_APPS=drive,meet -- riwaq.localhost /meet/123456789 "meet /123456789" riwaq.localhost /meet/media/rtc "meet /media/rtc" \
+    riwaq.localhost /meetings "portal /meetings" riwaq.localhost /drive/ "drive /"
+  echo "Meet's routes, one domain, Meet with a media server"
+  layout_file=single-domain.caddy check RIWAQ_SITE=riwaq.localhost RIWAQ_APPS=drive,meet,meet-media -- riwaq.localhost /meet/media/rtc "livekit /rtc" riwaq.localhost /meet/media/rtc/v1/validate "livekit /rtc/v1/validate" \
+    riwaq.localhost /meet/media/twirp/livekit.RoomService/ListRooms "meet /media/twirp/livekit.RoomService/ListRooms" riwaq.localhost /meet/api/v1/me "meet /api/v1/me"
+  echo "Meet's routes, a domain each, Meet not installed"
+  layout_file=subdomains.caddy check "${hosts[@]}" RIWAQ_DRIVE_HOST=drive.riwaq.localhost RIWAQ_MEET_HOST= RIWAQ_APPS=drive -- drive.riwaq.localhost /media/rtc "drive /media/rtc" meet.riwaq.localhost / none
+  echo "Meet's routes, a domain each, Meet with a media server"
+  layout_file=subdomains.caddy check "${hosts[@]}" RIWAQ_DRIVE_HOST=drive.riwaq.localhost RIWAQ_MEET_HOST=meet.riwaq.localhost RIWAQ_APPS=drive,meet,meet-media -- meet.riwaq.localhost /media/rtc/v1 "livekit /rtc/v1" \
+    meet.riwaq.localhost /media/twirp/x "meet /media/twirp/x" meet.riwaq.localhost /123456789 "meet /123456789" drive.riwaq.localhost /media/rtc "drive /media/rtc" portal.riwaq.localhost /media/rtc "portal /media/rtc"
+  docker rm -f $caddy $(for svc in admin portal drive meet livekit keycloak; do echo "riwaq-routing-$svc-stub"; done) >/dev/null 2>&1
   docker network rm $net >/dev/null 2>&1 || true
-  [ $failed = 0 ] || { echo "Drive's routes are not right"; exit 1; }
+  [ $failed = 0 ] || { echo "the products' routes are not right"; exit 1; }
 }
-if [ "${1:-}" = drive ]; then drive_routes; exit 0; fi
+if [ "${1:-}" = apps ]; then app_routes; exit 0; fi
 
 node scripts/build-keycloak-theme.mjs
 docker build -q -f infrastructure/docker/admin.Dockerfile -t riwaq-admin:routing-test --label riwaq.env=routing-test . >/dev/null
@@ -132,7 +146,7 @@ run() {
   trap - EXIT
 }
 
-drive_routes
+app_routes
 for layout in ${1:-single-domain subdomains}; do
   case $layout in single-domain|subdomains) run "$layout" ;; *) echo "unknown layout: $layout"; exit 2 ;; esac
 done

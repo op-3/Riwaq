@@ -17,11 +17,11 @@ export function clientLoader({ params, request }: Route.ClientLoaderArgs) {
 export default function AgentOperation({ loaderData: { data: o, stale } }: Route.ComponentProps) {
   const { t, format } = useI18n();
   const names = useAgentNames(), whole = useWhole(), apps = useAppNames(), step = useStepName(o.kind);
-  const install = o.kind === "app.install";
+  const install = o.kind === "app.install", remove = o.kind === "app.remove";
   // An installation's failure is said in its own words; its earlier steps stay done, and a retry repeats them safely.
   const failureTitle = (f: { code: string; detail: string }) => {
     const k = `center.failures.${f.code}`, v = t(k);
-    return install ? (v === k ? f.detail : v) : names.failure(f);
+    return install || remove ? (v === k ? f.detail : v) : names.failure(f);
   };
   const navigate = useNavigate();
   const { busy, run } = useAction();
@@ -33,6 +33,7 @@ export default function AgentOperation({ loaderData: { data: o, stale } }: Route
     if (await run(async () => { next = await api.post<Operation>(`/agent/operations/${o.id}/retry`, { key }); }, t("monitor.retried")) && next) void navigate(`/monitoring/agent/operations/${next.id}`);
   };
   const title = names.operation(o);
+  const part = o.params?.app?.startsWith("meet-");
   return (
     <>
       <title>{`${title} · Riwaq Admin`}</title>
@@ -42,15 +43,22 @@ export default function AgentOperation({ loaderData: { data: o, stale } }: Route
         <div className="mb-16">
           <Alert tone="bad" title={failureTitle(o.failure)}
             action={whole("agent", "change") ? <Button kind="secondary" icon="rotate-ccw" loading={busy} onClick={() => void retry()}>{t("monitor.retry")}</Button> : undefined}>
-            {t(install ? "center.failedHint" : "monitor.nothingElse")}
+            {t(install ? "center.failedHint" : remove ? "center.removeFailedHint" : "monitor.nothingElse")}
           </Alert>
         </div>
       )}
       {install && o.state === "done" && o.params?.app && (
         <div className="mb-16">
           <Alert tone="ok" title={t("center.done", { name: apps.app(o.params.app) })}
-            action={<ButtonLink to={`/apps/${o.params.app}/access`}>{t("center.giveAccess")}</ButtonLink>}>
-            {t("center.doneHint")}
+            action={part ? <ButtonLink kind="secondary" to="/apps/center">{t("center.title")}</ButtonLink> : <ButtonLink to={`/apps/${o.params.app}/access`}>{t("center.giveAccess")}</ButtonLink>}>
+            {t(part ? "center.partDoneHint" : "center.doneHint")}
+          </Alert>
+        </div>
+      )}
+      {remove && o.state === "done" && o.params?.app && (
+        <div className="mb-16">
+          <Alert tone="ok" title={t("center.removed", { name: apps.app(o.params.app) })} action={<ButtonLink kind="secondary" to="/apps/center">{t("center.title")}</ButtonLink>}>
+            {t(o.params.data === "delete" ? "center.removedDeleted" : "center.removedKept")}
           </Alert>
         </div>
       )}

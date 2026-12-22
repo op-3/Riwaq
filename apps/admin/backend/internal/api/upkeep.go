@@ -42,6 +42,7 @@ func (s *Server) upkeepRoutes(r interface {
 	// The Application Center: installing a product goes through the Agent too.
 	r.Get("/app-center", s.as(s.appCenter))
 	r.Post("/app-center/{id}/install", s.asPerson(s.installApp))
+	r.Post("/app-center/{id}/remove", s.asPerson(s.removeApp))
 
 	r.Get("/monitoring/logs", s.as(s.logSources))
 	r.Get("/monitoring/services/{name}/logs", s.as(s.serviceLogs))
@@ -53,15 +54,24 @@ func (s *Server) appCenter(w http.ResponseWriter, r *http.Request, a *authz.Acto
 }
 
 func (s *Server) installApp(w http.ResponseWriter, r *http.Request, a *authz.Actor) error {
+	var in agentapi.AppInput
+	if err := httpx.Decode(w, r, &in); err != nil {
+		return err
+	}
+	v, err := s.Agent.InstallApp(r.Context(), a, chi.URLParam(r, "id"), in)
+	return reply(w, http.StatusAccepted, v, err)
+}
+
+func (s *Server) removeApp(w http.ResponseWriter, r *http.Request, a *authz.Actor) error {
 	var in struct {
-		Host   string    `json:"host"`
-		Backup bool      `json:"backup"`
-		Key    uuid.UUID `json:"key"`
+		DeleteData bool      `json:"deleteData"`
+		Backup     bool      `json:"backup"`
+		Key        uuid.UUID `json:"key"`
 	}
 	if err := httpx.Decode(w, r, &in); err != nil {
 		return err
 	}
-	v, err := s.Agent.InstallApp(r.Context(), a, chi.URLParam(r, "id"), in.Host, in.Backup, in.Key)
+	v, err := s.Agent.RemoveApp(r.Context(), a, chi.URLParam(r, "id"), in.DeleteData, in.Backup, in.Key)
 	return reply(w, http.StatusAccepted, v, err)
 }
 

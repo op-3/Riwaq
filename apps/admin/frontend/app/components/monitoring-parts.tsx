@@ -95,7 +95,7 @@ export function useRefresh(ms: number) {
 export function useAgentNames() {
   const { t, format } = useI18n();
   const known = (key: string, fallback: string, params?: Record<string, string>) => { const text = t(key, params); return text === key ? fallback : text; };
-  const service = (name: string) => known(`monitor.services.${name.replaceAll("-", "_")}`, name);
+  const service = (name: string) => known(`monitor.services.${name}`, name);
   return {
     service,
     step: (name: string) => known(`monitor.steps.${name.replaceAll(".", "_")}`, name),

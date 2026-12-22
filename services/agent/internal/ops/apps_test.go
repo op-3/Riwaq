@@ -155,7 +155,7 @@ func TestWithEntry(t *testing.T) {
 
 func TestCheckRefusesUnknown(t *testing.T) {
 	a := appsDir(t, "")
-	if err := a.check(context.Background(), map[string]string{"app": "meet"}); refusedCode(err) != "unknown_app" {
+	if err := a.check(context.Background(), map[string]string{"app": "calendar"}); refusedCode(err) != "unknown_app" {
 		t.Fatalf("unknown app: %v", err)
 	}
 	if err := a.check(context.Background(), map[string]string{"app": "drive", "extra": "1"}); refusedCode(err) != "bad_params" {

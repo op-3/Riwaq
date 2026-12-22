@@ -123,6 +123,8 @@ type Installed struct {
 	// The products this release can install (Application Center). Its signature was checked when it was
 	// installed, and the Agent checks it again before it installs one.
 	Catalog []release.App `json:"catalog"`
+	// The products and optional parts that are installed. Agents before 0.2 don't say.
+	Apps []string `json:"apps"`
 }
 
 type Client struct {

@@ -413,7 +413,117 @@
         "tags": [
           "Apps"
         ],
-        "summary": "Install a product of the release through the Agent (Drive in Phase 1), optionally after a backup",
+        "summary": "Install a product of the release or an optional part of one through the Agent, or repair one that is installed, optionally after a backup",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "key"
+                ],
+                "properties": {
+                  "host": {
+                    "type": "string",
+                    "description": "The product's own address, when each product has a domain"
+                  },
+                  "backup": {
+                    "type": "boolean"
+                  },
+                  "key": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Makes a repeated request harmless"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/app-center/{id}/remove": {
+      "post": {
+        "operationId": "removeApp",
+        "tags": [
+          "Apps"
+        ],
+        "summary": "Remove a product or an optional part of one through the Agent. Its data is kept unless its deletion is asked for",
         "security": [
           {
             "session": []

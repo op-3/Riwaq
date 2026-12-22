@@ -4,7 +4,7 @@ import { Badge, PageTitle, Tabs, type IconName } from "@riwaq/ui";
 import type { InstalledApp } from "../lib/api";
 import { Header } from "./header";
 
-export const APP_ICON: Record<string, IconName> = { admin: "layout-grid", sso: "key-round", portal: "layout-grid", drive: "hard-drive" };
+export const APP_ICON: Record<string, IconName> = { admin: "layout-grid", sso: "key-round", portal: "layout-grid", drive: "hard-drive", meet: "video" };
 
 export function useAppNames() {
   const { t } = useI18n();

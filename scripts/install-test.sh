@@ -5,11 +5,15 @@
 # installer runs inside it from a release bundle built here, installs Docker from Docker's repository, and the
 # browser test goes through every setup step and signs in to the installed Admin.
 # Everything it makes is named riwaq-install-test or labelled riwaq.env=install-test; KEEP=1 leaves it running.
-# It needs ports 80 and 443 on 127.0.0.1, and the internet (Docker's repository and the pinned images).
+# It listens on $RIWAQ_TEST_BIND (127.0.0.2 by default, so that an installation at 127.0.0.1 is left alone) with ports
+# 80 and 443, takes media on an address of this computer that a browser can send to, and needs the internet (Docker's repository and the pinned images).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
 work=.dev/install-test
+export RIWAQ_TEST_BIND="${RIWAQ_TEST_BIND:-127.0.0.2}"
+# Browsers never send media to a loopback address: an internal network of this computer is used, else any it has.
+export RIWAQ_MEDIA_IP="${RIWAQ_MEDIA_IP:-$(node -p 'const a = Object.entries(require("os").networkInterfaces()).flatMap(([n, l]) => l.filter((i) => i.family === "IPv4" && !i.internal).map((i) => ({ n, a: i.address }))); (a.find((x) => /WSL|docker|vEthernet/i.test(x.n)) ?? a[0]).a')}"
 name=riwaq-install-test
 rm -rf "$work/bundle"; mkdir -p "$work/bundle" "$work/certs"
 here="$(pwd -W 2>/dev/null || pwd)"
@@ -27,35 +31,8 @@ docker volume rm "$name-docker" "$name-containerd" >/dev/null 2>&1 || true
 # --- The release bundle --------------------------------------------------------------------------------------------
 # scripts/upkeep-test.sh installs an older version of its own first.
 version="${RIWAQ_TEST_VERSION:-0.0.0-installtest}"
-# A signing key of this test's own: the images and the installer trust it and nothing else. Real releases are
-# signed in the release workflow with a key that never leaves it.
 keys="$work/release-key"
-if [ ! -f "$keys/public" ]; then
-  mkdir -p "$keys"
-  (cd services/agent && go run ./cmd/riwaq-release keygen -id install-test -out "../../$keys/private") >"$keys/public"
-fi
-trusted="$(cat "$keys/public")"
-node scripts/build-keycloak-theme.mjs
-for img in admin agent keycloak portal drive drive-preview; do
-  docker build -q -f "infrastructure/docker/$img.Dockerfile" --build-arg VERSION=$version --build-arg RELEASE_KEYS="$trusted" \
-    -t "riwaq-$img:install-test" --label riwaq.env=install-test . >/dev/null
-done
-# The registry names are never pulled: the bundle carries the images, and the installer finds them by their IDs.
-{
-  printf '{'
-  sep=""
-  for img in admin agent keycloak portal drive drive-preview; do
-    id="$(docker image inspect --format '{{.Id}}' "riwaq-$img:install-test")"
-    printf '%s"%s":{"version":"%s","image":"registry.riwaq.test/riwaq/%s@%s","id":"%s","size":0}' "$sep" "$img" "$version" "$img" "$id" "$id"
-    sep=","
-  done
-  printf '}'
-} >"$work/images.json"
-sed -E "s/\"(version|upgradeFrom|restoresFrom)\": \"[^\"]*\"/\"\\1\": \"$version\"/" release/release.json >"$work/release-def.json"
-(cd services/agent && go run ./cmd/riwaq-release build -def "../../$work/release-def.json" -images "../../$work/images.json" -files ../.. -commit "$(printf %040d 0)" -out "../../$work/bundle/riwaq-release.json" \
-  && go run ./cmd/riwaq-release sign -id install-test -key "../../$keys/private" -out "../../$work/bundle/riwaq-release.json.sig" "../../$work/bundle/riwaq-release.json")
-docker save -o "$work/bundle/images.tar" riwaq-admin:install-test riwaq-agent:install-test riwaq-keycloak:install-test riwaq-portal:install-test riwaq-drive:install-test riwaq-drive-preview:install-test
-sed "s|@RELEASE_KEYS@|$trusted|" infrastructure/installer/install.sh >"$work/bundle/install.sh"
+PARTS=1 bash scripts/test-bundle.sh "$version" "$work"
 
 # A certificate authority of the test's own and one certificate for the address chosen in the wizard, and for the
 # address the installation is moved to after setup.
@@ -91,7 +68,8 @@ docker build -q -f infrastructure/installer/test-server.Dockerfile -t riwaq-inst
 for v in docker containerd; do docker volume create --label riwaq.env=install-test "$name-$v" >/dev/null; done
 docker run -d --name "$name" --hostname riwaq-server --label riwaq.env=install-test --privileged --cgroupns=host \
   -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock -v "$name-docker:/var/lib/docker" -v "$name-containerd:/var/lib/containerd" \
-  -v "$here/$work/bundle:/bundle:ro" -v "$here/$ldap:/ldap:ro" -p 127.0.0.1:80:80 -p 127.0.0.1:443:443 riwaq-install-test-server >/dev/null
+  -v "$here/$work/bundle:/bundle:ro" -v "$here/$ldap:/ldap:ro" -p "$RIWAQ_TEST_BIND:80:80" -p "$RIWAQ_TEST_BIND:443:443" \
+  -p "$RIWAQ_MEDIA_IP:3478:3478/udp" -p "$RIWAQ_MEDIA_IP:3478:3478/tcp" -p "$RIWAQ_MEDIA_IP:7882:7882/udp" -p "$RIWAQ_MEDIA_IP:7881:7881/tcp" riwaq-install-test-server >/dev/null
 for i in $(seq 1 30); do docker exec "$name" systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && break; sleep 1; done
 # As on a server booted by systemd, mounts are shared, so the second backup disk can be mounted later.
 docker exec "$name" mount --make-rshared /
@@ -115,10 +93,10 @@ grep -q "incomplete: riwaq-release.json.sig" "$work/install-unsigned.out"
 docker exec "$name" sh -c '[ ! -e /opt/riwaq ]' || { echo "a refused bundle changed the server"; exit 1; }
 docker exec "$name" rm -rf /root/changed /root/unsigned
 echo "Installing (Docker comes from Docker's repository; this takes a few minutes)"
-docker exec "$name" /root/riwaq/install.sh --yes --address 127.0.0.1 | tee "$work/install.out"
+docker exec "$name" /root/riwaq/install.sh --yes --address "$RIWAQ_TEST_BIND" | tee "$work/install.out"
 first="$(sed -n 's/^  Setup code: *//p' "$work/install.out")"
 # A rerun keeps the secrets and gives a new code; the first one stops working.
-docker exec "$name" /root/riwaq/install.sh --yes --address 127.0.0.1 >"$work/install2.out"
+docker exec "$name" /root/riwaq/install.sh --yes --address "$RIWAQ_TEST_BIND" >"$work/install2.out"
 code="$(sed -n 's/^  Setup code: *//p' "$work/install2.out")"
 [ -n "$code" ] && [ "$code" != "$first" ] || { echo "the rerun did not give a new setup code"; exit 1; }
 grep -q 'fingerprint is' "$work/install2.out"
@@ -148,13 +126,16 @@ docker exec "$name" sh -c '
   done
 '
 export RIWAQ_DIRECTORY_CA="$here/$ldap/one/riwaq-ca.crt" RIWAQ_BRANCH_CA="$here/$ldap/two/riwaq-ca.crt" RIWAQ_LDAP_LEAF="$here/$ldap/one/riwaq.crt"
-export RIWAQ_SETUP_SPKI="$(echo | openssl s_client -connect 127.0.0.1:443 2>/dev/null | spki)"
+export RIWAQ_SETUP_SPKI="$(echo | openssl s_client -connect "$RIWAQ_TEST_BIND:443" 2>/dev/null | spki)"
 export RIWAQ_SITE_SPKI="$(spki < $work/certs/site.pem)"
 export RIWAQ_SETUP_CODE="$code" RIWAQ_FIRST_CODE="$first"
 # How Drive is installed: from the Application Center after setup (this test), or by setup (scripts/upkeep-test.sh).
 export RIWAQ_DRIVE_FROM="${RIWAQ_DRIVE_FROM:-center}"
 export RIWAQ_CERT="$here/$work/certs/site.pem" RIWAQ_KEY="$here/$work/certs/site.key"
-npx playwright test -c tests/install/playwright.config.ts --reporter=line
+export RIWAQ_SESSION="$here/$work/session.json"
+npx playwright test -c tests/install/playwright.config.ts --reporter=line install.spec.ts
+npx playwright test -c tests/install/playwright.config.ts --reporter=line meet.spec.ts
+npx playwright test -c tests/install/playwright.config.ts --reporter=line collab.spec.ts
 
 # After setup: the wizard is gone, the setup code no longer exists and the installer refuses to run again.
 for i in $(seq 1 60); do docker exec "$name" sh -c 'cd /opt/riwaq && ! docker compose -p riwaq --profile setup ps --format "{{.Service}}" | grep -qx setup' && break; sleep 2; done
@@ -175,7 +156,7 @@ grep -q "already installed" "$work/install3.out"
 # Drive, installed from the Application Center: its services run, its storage is private, its database exists.
 docker exec "$name" sh -c '
   set -e
-  grep -q "^RIWAQ_APPS=drive$" /opt/riwaq/config/riwaq.env
+  grep -q "^RIWAQ_APPS=drive" /opt/riwaq/config/riwaq.env
   grep -q "^DRIVE_URL=https://riwaq.localhost/drive$" /opt/riwaq/config/riwaq.env
   grep -q "^DRIVE_SESSION_KEY=" /opt/riwaq/secrets/secrets.env
   grep -Eq "^DRIVE_PREVIEW_TOKEN=.{32,}" /opt/riwaq/secrets/secrets.env
@@ -190,6 +171,18 @@ docker exec "$name" sh -c '
   [ "$(docker inspect -f "{{range \$k, \$v := .NetworkSettings.Networks}}{{\$k}} {{end}}" riwaq-rustfs-1)" = "riwaq_data " ]
   docker exec riwaq-postgres-1 psql -U postgres -tAc "select 1 from pg_database where datname = '"'"'riwaq_drive'"'"'" | grep -qx 1
 '
+# Meet: its services run and answer, and only its media ports are open to people. Nothing of it has the Docker socket.
+docker exec "$name" sh -c '
+  set -e
+  grep -Eq "^RIWAQ_APPS=.*\bmeet\b.*meet-media.*meet-recording" /opt/riwaq/config/riwaq.env
+  for s in $(cd /opt/riwaq && docker compose -p riwaq ps --format "{{.Service}}" | grep -E "^(meet|livekit|egress)"); do
+    [ "$(docker inspect -f "{{.State.Health.Status}}" riwaq-$s-1)" = healthy ] || { echo "$s is not healthy"; exit 1; }
+    ! docker inspect -f "{{range .Mounts}}{{.Source}} {{end}}" riwaq-$s-1 | grep -q docker.sock
+  done
+  [ -z "$(docker port riwaq-meet-1)" ] && [ -z "$(docker port riwaq-egress-1)" ] && [ -z "$(docker port riwaq-meet-bus-1)" ]
+  [ "$(docker port riwaq-livekit-1 | cut -d" " -f1 | sort -u | tr "\n" " ")" = "7881/tcp 7882/udp " ]
+  [ "$(docker port riwaq-meet-relay-1 | cut -d" " -f1 | sort -u | tr "\n" " ")" = "3478/tcp 3478/udp " ]
+'
 # Prometheus: private, reads Admin, Portal and Drive with the installation's token, and through Admin what the
 # Agent measures. Nobody without the token reads the metrics.
 docker exec "$name" sh -c '
@@ -202,10 +195,10 @@ docker exec "$name" sh -c '
   ! docker exec riwaq-prometheus-1 wget -qO- http://admin:9100/metrics >/dev/null 2>&1
   q() { docker exec riwaq-prometheus-1 wget -qO- "http://127.0.0.1:9090/api/v1/query?query=$1"; }
   for i in $(seq 1 30); do
-    q "count(up%7Bjob%3D%22riwaq%22%7D%3D%3D1)" | grep -q "\"3\"" && q riwaq_service_up | grep -q postgres && q riwaq_host_cpu_used_ratio | grep -q value && break
+    q "count(up%7Bjob%3D%22riwaq%22%7D%3D%3D1)" | grep -q "\"4\"" && q riwaq_service_up | grep -q postgres && q riwaq_host_cpu_used_ratio | grep -q value && break
     sleep 5
   done
-  q "count(up%7Bjob%3D%22riwaq%22%7D%3D%3D1)" | grep -q "\"3\""
+  q "count(up%7Bjob%3D%22riwaq%22%7D%3D%3D1)" | grep -q "\"4\""
   q riwaq_service_up | grep -q "\"service\":\"postgres\""
   q riwaq_host_cpu_used_ratio | grep -q value
 '
@@ -237,6 +230,7 @@ check_site() { # check_site SITE OLD
     s=$1 old=$2
     grep -q "^ADMIN_URL=https://$s/admin$" /opt/riwaq/config/riwaq.env
     grep -q "^DRIVE_URL=https://$s/drive$" /opt/riwaq/config/riwaq.env
+    grep -q "^MEET_URL=https://$s/meet$" /opt/riwaq/config/riwaq.env
     for i in $(seq 1 60); do get $s https://$s/sso/realms/riwaq/.well-known/openid-configuration | grep -q "\"issuer\":\"https://$s/sso/realms/riwaq\"" && break; sleep 3; done
     get $s https://$s/sso/realms/riwaq/.well-known/openid-configuration | grep -q "\"issuer\":\"https://$s/sso/realms/riwaq\""
     # Admin sends people to sign in with its callback at the new address, and the sign-in service accepts it.

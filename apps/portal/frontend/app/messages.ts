@@ -6,8 +6,8 @@ const en: Messages = {
   brand: "Riwaq",
   title: "Riwaq Portal",
   greeting: { morning: "Good morning, {name}", afternoon: "Good afternoon, {name}", evening: "Good evening, {name}" },
-  apps: { drive: "Drive", portal: "Portal", admin: "Admin" },
-  about: { drive: "Files and sharing" },
+  apps: { drive: "Drive", meet: "Meet", portal: "Portal", admin: "Admin" },
+  about: { drive: "Files and sharing", meet: "Video meetings" },
   launcher: {
     label: "Your apps", notResponding: "Not responding", maintenance: "Being maintained",
     unavailableTitle: "{app} isn\u2019t responding", unavailableHint: "Your files are safe. Try again in a moment.", tryAgain: "Try again",
@@ -47,8 +47,8 @@ const ar: Messages = {
   brand: "\u0631\u0650\u0648\u0627\u0642",
   title: "\u0628\u0648\u0627\u0628\u0629 \u0631\u0650\u0648\u0627\u0642",
   greeting: { morning: "\u0635\u0628\u0627\u062d \u0627\u0644\u062e\u064a\u0631\u060c {name}", afternoon: "\u0645\u0633\u0627\u0621 \u0627\u0644\u062e\u064a\u0631\u060c {name}", evening: "\u0645\u0633\u0627\u0621 \u0627\u0644\u062e\u064a\u0631\u060c {name}" },
-  apps: { drive: "\u062f\u0631\u0627\u064a\u0641", portal: "\u0627\u0644\u0628\u0648\u0627\u0628\u0629", admin: "\u0644\u0648\u062d\u0629 \u0627\u0644\u0625\u062f\u0627\u0631\u0629" },
-  about: { drive: "\u0627\u0644\u0645\u0644\u0641\u0627\u062a \u0648\u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629" },
+  apps: { drive: "\u062f\u0631\u0627\u064a\u0641", meet: "الاجتماعات", portal: "\u0627\u0644\u0628\u0648\u0627\u0628\u0629", admin: "\u0644\u0648\u062d\u0629 \u0627\u0644\u0625\u062f\u0627\u0631\u0629" },
+  about: { drive: "\u0627\u0644\u0645\u0644\u0641\u0627\u062a \u0648\u0627\u0644\u0645\u0634\u0627\u0631\u0643\u0629", meet: "الاجتماعات المرئية" },
   launcher: {
     label: "\u062a\u0637\u0628\u064a\u0642\u0627\u062a\u0643", notResponding: "\u0644\u0627 \u064a\u0633\u062a\u062c\u064a\u0628", maintenance: "\u0642\u064a\u062f \u0627\u0644\u0635\u064a\u0627\u0646\u0629",
     unavailableTitle: "{app} \u0644\u0627 \u064a\u0633\u062a\u062c\u064a\u0628", unavailableHint: "\u0645\u0644\u0641\u0627\u062a\u0643 \u0628\u0623\u0645\u0627\u0646. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0628\u0639\u062f \u0644\u062d\u0638\u0627\u062a.", tryAgain: "\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649",

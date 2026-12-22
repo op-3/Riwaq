@@ -13,8 +13,8 @@ import (
 )
 
 // Site changes the installation's addresses after setup, as a maintenance operation (site.change). The parameters
-// are those of install.configure without the language, which stays, and with "driveHost" when Drive is installed in
-// the subdomain layout.
+// are those of install.configure without the language, which stays, and with "driveHost" and "meetHost" when Drive and
+// Meet are installed in the subdomain layout.
 //
 // The sign-in service's address is its issuer: tokens and sessions made under the old one are no longer valid, so
 // everybody signs in again (Valkey, which keeps sessions only in memory, starts empty). Admin puts the sign-in
@@ -34,10 +34,13 @@ func (s Site) env() string { return filepath.Join(s.Dir, "config", "riwaq.env") 
 
 func (s Site) get(k string) string { v, _ := settings.Get(s.env(), k); return v }
 
+// addressed are the products that people open at an address, by the name their service has too.
+var addressed = []string{"drive", "meet"}
+
 type siteChange struct {
 	set   map[string]string
 	hosts []string // what a certificate must cover
-	drive bool
+	apps  []string // the installed products that have an address
 	own   bool
 }
 
@@ -50,8 +53,11 @@ func (s Site) plan(p map[string]string) (siteChange, error) {
 		return siteChange{}, &Refused{"bad_params", "The language is not changed here."}
 	}
 	params := maps.Clone(p)
-	driveHost := params["driveHost"]
-	delete(params, "driveHost")
+	hosts := map[string]string{}
+	for _, id := range addressed {
+		hosts[id] = params[id+"Host"]
+		delete(params, id+"Host")
+	}
 	params["lang"] = s.get("DEFAULT_LANG")
 	if params["lang"] == "" {
 		params["lang"] = "en"
@@ -61,22 +67,30 @@ func (s Site) plan(p map[string]string) (siteChange, error) {
 		return siteChange{}, &Refused{"bad_params", err.Error()}
 	}
 	c := siteChange{set: in.Env(), hosts: in.Hosts(), own: in.TLS == "own"}
-	c.drive = slices.Contains((Updates{Dir: s.Dir}).installedApps(), "drive")
 	port := ""
 	if in.Port != 443 {
 		port = fmt.Sprintf(":%d", in.Port)
 	}
-	switch {
-	case c.drive && in.Layout == "subdomains":
-		if !settings.ValidHost(driveHost) || slices.Contains(c.hosts, driveHost) {
-			return siteChange{}, &Refused{"bad_params", "Give Drive its own address, different from the others, such as drive.example.com."}
+	installed := (Updates{Dir: s.Dir}).installedApps()
+	for _, id := range addressed {
+		p, host := products[id], hosts[id]
+		switch {
+		case !slices.Contains(installed, id) || in.Layout != "subdomains":
+			if host != "" {
+				return siteChange{}, &Refused{"bad_params", "A product takes an address of its own only when installed, in the layout with an address per product."}
+			}
+			if slices.Contains(installed, id) {
+				c.set[p.hostSetting], c.set[p.urlSetting] = "", "https://"+in.Site+port+p.path
+			}
+		case !settings.ValidHost(host) || slices.Contains(c.hosts, host):
+			return siteChange{}, &Refused{"bad_params", fmt.Sprintf("Give %s its own address, different from the others, such as %s.example.com.", id, id)}
+		default:
+			c.set[p.hostSetting], c.set[p.urlSetting] = host, "https://"+host+port
+			c.hosts = append(c.hosts, host)
 		}
-		c.set["RIWAQ_DRIVE_HOST"], c.set["DRIVE_URL"] = driveHost, "https://"+driveHost+port
-		c.hosts = append(c.hosts, driveHost)
-	case driveHost != "":
-		return siteChange{}, &Refused{"bad_params", "Drive takes an address of its own only when installed, in the layout with an address per product."}
-	case c.drive:
-		c.set["RIWAQ_DRIVE_HOST"], c.set["DRIVE_URL"] = "", "https://"+in.Site+port+"/drive"
+		if slices.Contains(installed, id) {
+			c.apps = append(c.apps, id)
+		}
 	}
 	same := true
 	for k, v := range c.set {
@@ -130,9 +144,7 @@ func (s Site) run(ctx context.Context, r *Run) error {
 	r.Log("info", "The present settings are kept to be put back if the change does not work")
 
 	services := []string{"valkey", "keycloak", "admin", "portal", "caddy"}
-	if c.drive {
-		services = append(services, "drive")
-	}
+	services = append(services, c.apps...)
 	undo := func(cause error) error {
 		r.Log("error", "The change did not work (%v); putting the addresses back as they were", cause)
 		if err := write(s.env(), before, 0o640); err != nil {

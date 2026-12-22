@@ -60,7 +60,10 @@ function Editor({ saved, servers, relays, section }: { saved: MeetMedia; servers
       {failure}
       {section === "modes" && (
         <>
-          <h2 className="text-card">{t("meet.m.allowed")}</h2>
+          <div>
+            <h2 className="text-card">{t("meet.m.allowed")}</h2>
+            <p className="text-small text-muted">{t("meet.m.fromNext")}</p>
+          </div>
           {(m.allowed.length === 0 || fieldError("allowed")) && <Alert tone="bad" title={t("meet.m.oneMode")}>{t("meet.m.oneModeHint")}</Alert>}
           {MODES.map(({ mode, icon }) => {
             const on = m.allowed.includes(mode);

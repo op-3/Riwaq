@@ -36,7 +36,7 @@ type Admin struct {
 	AdminURL, PortalURL string
 	// The sign-in service's and Drive's addresses, and the certificate setting (an email address for public
 	// certificates, or the uploaded certificate's files), for the Domains page.
-	SSOURL, DriveURL, TLS string
+	SSOURL, DriveURL, MeetURL, TLS string
 }
 
 func NewService(pool *pgxpool.Pool, c *Client) *Admin { return &Admin{pool: pool, c: c} }

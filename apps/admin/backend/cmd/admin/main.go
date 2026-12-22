@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -301,8 +302,7 @@ func serve(ctx context.Context, e *env.Reader) error {
 		}
 	}
 	// Drive is part of the installation once the Agent has installed it, which gives it an address. Its sign-in client
-	// is made here, with Admin's own service account. Removing Drive is not done here: Admin unregisters it and
-	// deletes its client before asking the Agent to stop it (see the Application Center).
+	// is made here, with Admin's own service account.
 	if drive := strings.TrimRight(e.String("DRIVE_URL", ""), "/"); drive != "" {
 		if err := apps.RegisterKeepingVersion(ctx, "drive", installed.Manifest{URL: "/drive/"}, false); err != nil {
 			return err
@@ -328,6 +328,20 @@ func serve(ctx context.Context, e *env.Reader) error {
 			return fmt.Errorf("Meet's sign-in client: %w", err)
 		}
 	}
+	// A product the Agent has removed has no address any more. It is forgotten here with its access list and its sign-in
+	// client, so that nobody signs in to it and Portal no longer shows it.
+	gone := installed.NotInstalled(e.String("APP_ADDRESSES", ""))
+	for _, id := range gone {
+		if err := apps.Unregister(ctx, id); errors.Is(err, httpx.ErrNotFound) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		if err := kc.RemoveApp(ctx, "riwaq-"+id); err != nil {
+			return fmt.Errorf("removing the sign-in client of %s: %w", id, err)
+		}
+		slog.InfoContext(ctx, "a removed product was forgotten", "app", id)
+	}
 	// The secrets with which products read the directory, as the installation generated them: "id=secret,...".
 	// A product that is not installed has an empty one.
 	driveSecret, meetSecret := "", ""
@@ -339,7 +353,7 @@ func serve(ctx context.Context, e *env.Reader) error {
 		if !ok {
 			return errors.New("FEED_SECRETS: each entry is id=secret")
 		}
-		if secret == "" {
+		if secret == "" || slices.Contains(gone, id) { // a removed product's secret stays with its data
 			continue
 		}
 		if err := feed.New(pool).SetSecret(ctx, id, secret); err != nil {
@@ -483,7 +497,7 @@ func agentService(pool *pgxpool.Pool, c *agent.Client, e *env.Reader, trusted *t
 	s := agent.NewService(pool, c)
 	s.Store = trusted
 	s.AdminURL, s.PortalURL = e.String("PUBLIC_URL", ""), e.String("PORTAL_URL", "")
-	s.SSOURL, s.DriveURL, s.TLS = e.String("SSO_URL", ""), e.String("DRIVE_URL", ""), e.String("SITE_TLS", "")
+	s.SSOURL, s.DriveURL, s.MeetURL, s.TLS = e.String("SSO_URL", ""), e.String("DRIVE_URL", ""), e.String("MEET_URL", ""), e.String("SITE_TLS", "")
 	if socket != "" {
 		s.Upload = filepath.Join(filepath.Dir(socket), "upload")
 	}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,5 +96,49 @@ func TestSiteChange(t *testing.T) {
 	own := map[string]string{"layout": "single-domain", "site": "other.wahat.example", "tls": "own"}
 	if _, err := m.Start(ctx, "site.change", own, k3, who, ""); !errors.As(err, &refused) || refused.Code != "bad_certificate" {
 		t.Fatalf("uncovered: %v", err)
+	}
+}
+
+// Meet's address and those its media uses follow a change of address, and only an installed Meet has one.
+func TestSiteChangeMovesMeet(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "config"), 0o755)
+	env := filepath.Join(dir, "config", "riwaq.env")
+	first, _ := settings.Parse(map[string]string{"layout": "single-domain", "site": "riwaq.wahat.example", "tls": "auto", "email": "it@wahat.example"})
+	if err := settings.Update(env, first.Env()); err != nil {
+		t.Fatal(err)
+	}
+	settings.Update(env, map[string]string{"RIWAQ_APPS": "meet,meet-media", "MEET_URL": "https://riwaq.wahat.example/meet"})
+	c := &fakeCompose{}
+	site := Site{Install: Install{Dir: dir, Compose: c, Now: time.Now}, Healthy: func(context.Context, []string) error { return nil }}
+	m, err := Open(ctx, filepath.Join(dir, "ops"), map[string]Kind{"site.change": site.Kind()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	to := map[string]string{"layout": "subdomains", "adminHost": "admin.wahat.example", "ssoHost": "id.wahat.example", "portalHost": "portal.wahat.example", "tls": "auto", "email": "it@wahat.example"}
+	var refused *Refused
+	if _, err := m.Start(ctx, "site.change", to, k1, who, ""); !errors.As(err, &refused) || refused.Code != "bad_params" {
+		t.Fatalf("Meet without an address: %v", err)
+	}
+	to["meetHost"] = "admin.wahat.example"
+	if _, err := m.Start(ctx, "site.change", to, k1, who, ""); !errors.As(err, &refused) || refused.Code != "bad_params" {
+		t.Fatalf("Meet at Admin's address: %v", err)
+	}
+	to["meetHost"] = "meet.wahat.example"
+	o, err := m.Start(ctx, "site.change", to, k1, who, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	if got, _ := m.Get(o.ID); got.State != Done {
+		t.Fatalf("%+v", got.Failure)
+	}
+	for k, want := range map[string]string{"MEET_URL": "https://meet.wahat.example", "RIWAQ_MEET_HOST": "meet.wahat.example"} {
+		if v, _ := settings.Get(env, k); v != want {
+			t.Errorf("%s = %q, want %q", k, v, want)
+		}
+	}
+	if up := c.calls[len(c.calls)-1]; !strings.Contains(up, " meet") {
+		t.Errorf("Meet was not started at its new address: %s", up)
 	}
 }

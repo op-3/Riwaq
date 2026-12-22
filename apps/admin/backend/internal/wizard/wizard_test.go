@@ -240,6 +240,31 @@ func TestAnswersAndInstall(t *testing.T) {
 	}
 	ok("apps", map[string]any{"drive": true, "driveHost": " Files.Wahat.example "})
 
+	// Meet has a domain and a step of its own, which is asked for only with it.
+	if st, body := put("apps", map[string]any{"drive": true, "driveHost": "files.wahat.example", "meet": true, "meetHost": "files.wahat.example"}); st != 422 || !strings.Contains(fmtAny(body), "same_host") {
+		t.Errorf("Meet on Drive's address: %d %v", st, body)
+	}
+	if st, body := put("apps", map[string]any{"drive": true, "driveHost": "files.wahat.example", "meet": true, "meetHost": "meet.wahat.example"}); st != 422 || !strings.Contains(fmtAny(body), "not_covered") || strings.Contains(fmtAny(body), "driveHost") {
+		t.Errorf("Meet outside the certificate: %d %v", st, body)
+	}
+	cert, key = certificate(t, "admin.wahat.example", "id.wahat.example", "portal.wahat.example", "files.wahat.example", "meet.wahat.example")
+	if st, body := c.do("PUT", "/setup/api/certificate", map[string]string{"certificate": cert, "key": key}); st != 204 {
+		t.Fatalf("a certificate with Meet's name: %d %v", st, body)
+	}
+	ok("apps", map[string]any{"drive": true, "driveHost": "files.wahat.example", "meet": true, "meetHost": "meet.wahat.example"})
+	if _, st := c.do("GET", "/setup/api/state", nil); !strings.Contains(fmtAny(st["missing"]), "meetings") {
+		t.Errorf("Meet without its step: %v", st["missing"])
+	}
+	for _, address := range []string{"", "meet.wahat.example", "127.0.0.1", "::1"} {
+		if st, body := put("meetings", map[string]any{"mediaAddress": address, "media": true}); st != 422 || !strings.Contains(fmtAny(body), "not_ipv4") {
+			t.Errorf("media address %q: %d %v", address, st, body)
+		}
+	}
+	ok("meetings", map[string]any{"mediaAddress": "203.0.113.24", "media": true, "recording": true})
+	if _, st := c.do("GET", "/setup/api/state", nil); strings.Contains(fmtAny(st["missing"]), "meetings") {
+		t.Errorf("Meet with its step: %v", st["missing"])
+	}
+
 	// The email server's password is kept for that server only.
 	smtp := map[string]any{"host": "smtp.wahat.example", "port": 587, "security": "starttls", "username": "riwaq", "password": "mail-secret", "fromAddress": "riwaq@wahat.example", "fromName": "Riwaq"}
 	if st, body := put("email", map[string]any{"host": "smtp.wahat.example", "port": 25, "security": "none", "username": "riwaq", "password": "x", "fromAddress": "riwaq@wahat.example"}); st != 422 || !strings.Contains(fmtAny(body), "needs_encryption") {
@@ -405,4 +430,19 @@ func authority(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
+
+func TestMeetingsParts(t *testing.T) {
+	m := Meetings{MediaAddress: "203.0.113.24", Media: true, Recording: true, Captions: true}
+	if bad := m.check(&Apps{Drive: true, Meet: true}); len(bad) != 0 || m.with() != "meet-media,meet-recording,meet-captions" {
+		t.Errorf("%v %s", bad, m.with())
+	}
+	// Recording needs Drive, and the media server.
+	if m.check(&Apps{Meet: true}); m.with() != "meet-media,meet-captions" {
+		t.Errorf("without Drive: %s", m.with())
+	}
+	m = Meetings{MediaAddress: "203.0.113.24", Recording: true}
+	if m.check(&Apps{Drive: true, Meet: true}); m.with() != "" {
+		t.Errorf("without a media server: %s", m.with())
+	}
 }

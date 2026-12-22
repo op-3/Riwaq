@@ -9,9 +9,10 @@ export default defineConfig({
   workers: 1,
   timeout: 15 * 60_000,
   use: {
-    channel: "chrome", viewport: { width: 1440, height: 900 }, locale: "en-GB", timezoneId: "Asia/Riyadh", screenshot: "only-on-failure", trace: "retain-on-failure",
+    channel: "chrome", actionTimeout: 60_000, navigationTimeout: 60_000, viewport: { width: 1440, height: 900 }, locale: "en-GB", timezoneId: "Asia/Riyadh", screenshot: "only-on-failure", trace: "retain-on-failure",
     // Two keys are accepted, by fingerprint: the setup certificate Caddy made for the server's address, and the
     // organization's own certificate uploaded in the wizard. Certificate checking stays on for everything else.
-    launchOptions: { args: [`--ignore-certificate-errors-spki-list=${need("RIWAQ_SETUP_SPKI")},${need("RIWAQ_SITE_SPKI")}`] },
+    launchOptions: { args: [`--ignore-certificate-errors-spki-list=${need("RIWAQ_SETUP_SPKI")},${need("RIWAQ_SITE_SPKI")}`,
+      `--host-resolver-rules=MAP riwaq.localhost ${need("RIWAQ_TEST_BIND")}`, "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] },
   },
 });

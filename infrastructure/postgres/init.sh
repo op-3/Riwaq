@@ -33,3 +33,7 @@ fi
 if [ -n "$(secret DRIVE_DB_PASSWORD)" ]; then
   role_and_database riwaq_drive riwaq_drive_owner "$(secret DRIVE_DB_OWNER_PASSWORD)" riwaq_drive_app "$(secret DRIVE_DB_PASSWORD)"
 fi
+# Meet's, the same way.
+if [ -n "$(secret MEET_DB_PASSWORD)" ]; then
+  role_and_database riwaq_meet riwaq_meet_owner "$(secret MEET_DB_OWNER_PASSWORD)" riwaq_meet_app "$(secret MEET_DB_PASSWORD)"
+fi

@@ -1,8 +1,9 @@
 import drive from "@riwaq/assets/brand/app-icons/drive.svg";
+import meet from "@riwaq/assets/brand/app-icons/meet.svg";
 import type { T } from "@riwaq/i18n";
 import { IconTile, cx } from "@riwaq/ui";
 
-const ICONS: Record<string, string> = { drive };
+const ICONS: Record<string, string> = { drive, meet };
 
 /** A product's own icon, or a plain tile for a product this build has no icon for. */
 export function AppIcon({ id, size, dim }: { id: string; size: number; dim?: boolean }) {

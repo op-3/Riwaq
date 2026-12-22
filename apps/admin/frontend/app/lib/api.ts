@@ -195,11 +195,13 @@ export type Operation = {
 export type CatalogApp = {
   id: string; component: string; core: boolean; name: Record<string, string>; summary: Record<string, string>; path: string;
   needs?: string[]; services: string[]; database?: string; version: string; size: number; installed: boolean;
+  /** The address offered in the layout with an address per product. */
+  suggested?: string;
 };
 export type CatalogView = {
   agent: AgentConnection; release: { version: string; published: string } | null;
   requirements: { cpus: number; memoryMB: number; diskMB: number; docker: string; downtime: string; duration: string };
-  resources: Resources | null; layout: "single-domain" | "subdomains" | ""; address?: string; suggested?: string;
+  resources: Resources | null; layout: "single-domain" | "subdomains" | ""; address?: string; mediaAddress?: string;
   apps: CatalogApp[]; last: Operation | null;
 };
 export type HealthHistory = { available: boolean; from: string; services: Record<string, (number | null)[]>; median: Record<string, number> };

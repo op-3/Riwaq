@@ -3,7 +3,7 @@ import { useI18n } from "@riwaq/i18n";
 import { Alert, Button } from "@riwaq/ui";
 import { shortName } from "../components/authority";
 import { Panel, StepActions, StepTitle, useSave } from "../components/setup-parts";
-import { STEPS, previous, setupApi } from "../lib/setup";
+import { STEPS, setupApi } from "../lib/setup";
 import { useSetupState } from "./setup-shell";
 
 export default function Review() {
@@ -20,7 +20,8 @@ export default function Review() {
     ["database", t("setup.review.managed"), null],
     ["email", a.email && (a.email.skip ? t("setup.review.noEmail") : a.email.host), "email"],
     ["security", a.security && t(`setup.sec.${a.security.level}`), "security"],
-    ["apps", a.apps?.drive ? [t("setup.apps.drive"), a.apps.driveHost].filter(Boolean).join(", ") : t("setup.review.noApps"), "apps"],
+    ["apps", [a.apps?.drive && [t("setup.apps.drive"), a.apps.driveHost], a.apps?.meet && [t("setup.apps.meet"), a.apps.meetHost]].filter(Boolean).flat().filter(Boolean).join(", ") || t("setup.review.noApps"), "apps"],
+    ...(a.apps?.meet ? [["meetings", a.meetings && [a.meetings.mediaAddress, t(a.meetings.media ? "center.meet.here" : "center.meet.own"), a.meetings.recording && t("center.meet.recording"), a.meetings.captions && t("setup.meetings.captions")].filter(Boolean).join(", "), "meetings"] as [string, string | undefined, string]] : []),
   ];
   const path = (key: string) => STEPS.find((x) => x.key === key)!.path;
   return (
@@ -40,7 +41,7 @@ export default function Review() {
       <p className="mt-12 text-caption text-muted">{t("setup.review.later")}</p>
       {s.missing.length > 0 && <div className="mt-16"><Alert tone="warn" title={t("setup.review.incomplete")} /></div>}
       {failure}
-      <StepActions back={previous("review")}>
+      <StepActions back={a.apps?.meet ? "/setup/meetings" : "/setup/apps"}>
         <Button disabled={s.missing.length > 0} loading={busy} onClick={() => run(() => setupApi.post("/install"), "/setup/install")}>{t("setup.review.install")}</Button>
       </StepActions>
     </>

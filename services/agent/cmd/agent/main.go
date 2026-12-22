@@ -124,6 +124,10 @@ func unpack() error {
 		c := m.Components[name]
 		fmt.Printf("image %s %s %s\n", name, c.Image, c.ID)
 	}
+	for _, name := range slices.Sorted(maps.Keys(m.Optional())) {
+		c := m.Optional()[name]
+		fmt.Printf("image %s %s %s\n", name, c.Image, c.ID)
+	}
 	return nil
 }
 
@@ -169,6 +173,12 @@ func replace() error {
 	return p.Up(ctx, func(s string) { slog.Info(s) }, "agent")
 }
 
+type component struct {
+	Version string `json:"version"`
+	ID      string `json:"id"`
+	Size    int64  `json:"size"`
+}
+
 // installedRelease reads what release.json says of the installed version. The file was checked when it was
 // written; it is only described here.
 func installedRelease(dir string) any {
@@ -177,20 +187,26 @@ func installedRelease(dir string) any {
 		return nil
 	}
 	var m struct {
-		Version    string    `json:"version"`
-		Channel    string    `json:"channel"`
-		Published  time.Time `json:"published"`
-		Commit     string    `json:"commit"`
-		Components map[string]struct {
-			Version string `json:"version"`
-			ID      string `json:"id"`
-			Size    int64  `json:"size"`
-		} `json:"components"`
+		Version      string               `json:"version"`
+		Channel      string               `json:"channel"`
+		Published    time.Time            `json:"published"`
+		Commit       string               `json:"commit"`
+		Components   map[string]component `json:"components"`
 		Requirements release.Requirements `json:"requirements"`
 		Catalog      []release.App        `json:"catalog"`
+		Apps         []string             `json:"apps"` // those installed, optional parts included
 	}
-	if json.Unmarshal(raw, &m) != nil {
+	var full release.Manifest
+	if json.Unmarshal(raw, &m) != nil || json.Unmarshal(raw, &full) != nil || full.Describe() != nil {
 		return nil
+	}
+	m.Apps = ops.InstalledApps(dir)
+	// The images of optional parts beside the components, and with each app the names of all it runs.
+	for name, o := range full.Optional() {
+		m.Components[name] = component{o.Version, o.ID, o.Size}
+	}
+	for i := range m.Catalog {
+		m.Catalog[i].Extra = full.AppImages(m.Catalog[i])[1:]
 	}
 	return m
 }
@@ -271,7 +287,8 @@ func serve() error {
 		updates := ops.Updates{Dir: dir, Backups: backups, Docker: docker, Compose: cp, Keys: release.TrustedKeys, Resources: sampler.Latest,
 			Now: time.Now, Project: project, Untouched: untouched}
 		kinds["update.apply"], kinds["release.import"] = updates.ApplyKind(), updates.ImportKind()
-		kinds["app.install"] = ops.Apps{Updates: updates}.InstallKind()
+		apps := ops.Apps{Updates: updates}
+		kinds["app.install"], kinds["app.remove"] = apps.InstallKind(), apps.RemoveKind()
 		kinds["site.change"] = ops.Site{Install: in, Healthy: updates.Healthy}.Kind()
 		kinds["drive.scanner"] = ops.Scanner{Dir: dir, Compose: cp}.Kind()
 		schedule = &ops.Schedule{Backups: backups}

@@ -1,0 +1,34 @@
+import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+import type { Page } from "@playwright/test";
+
+/** The administrator of the disposable server. */
+export const admin = { first: "Noura", last: "Al-Harbi", email: "noura@wahat.example", password: "a calm river at dawn 7" };
+
+/** The six digits that an authenticator app shows for a setup key. */
+export function code(secret: string, at = Date.now()) {
+  const bits = [...secret.replace(/\s|=/g, "")].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
+  const mac = createHmac("sha1", key).update(counter).digest();
+  return String((mac.readUInt32BE(mac[19]! & 15) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** Signs in to Admin again, as it asks before a sensitive change when the last sign-in is not recent, and keeps the session. */
+export async function signInAgain(page: Page, site: string) {
+  const key = readFileSync(`${process.env.RIWAQ_SESSION}.key`, "utf8");
+  await page.goto(`${site}/admin/auth/login?next=/&fresh=1`);
+  await page.locator("#password").waitFor();
+  const username = page.locator("#username"); // not asked for while the sign-in service still knows who it is
+  if (await username.isVisible() && await username.isEditable()) await username.fill(admin.email);
+  await page.locator("#password").fill(admin.password);
+  await page.locator("#kc-login").click();
+  await page.locator("#otp").waitFor();
+  // A code is accepted once, so the next one is awaited when this one may have been used.
+  await page.waitForTimeout(30_000 - (Date.now() % 30_000) + 1_000);
+  await page.locator("#otp").fill(code(key));
+  await page.locator("#kc-login").click();
+  await page.waitForURL(`${site}/admin/**`);
+  await page.context().storageState({ path: process.env.RIWAQ_SESSION! }); // the earlier session has ended
+}

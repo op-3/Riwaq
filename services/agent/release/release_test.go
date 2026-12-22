@@ -174,3 +174,44 @@ func TestComponentIDs(t *testing.T) {
 		t.Errorf("IDs of the same digest: %v", got)
 	}
 }
+
+func TestOptionalImages(t *testing.T) {
+	pub, priv := keyPair(t)
+	keys := []Key{{ID: "k", Public: pub}}
+	good := `{"livekit":{"version":"1.5.0","image":"docker.io/livekit/livekit-server@` + digest('2') + `","id":"` + digest('3') + `","size":5,"app":"meet"}}`
+	read := func(compose string) (*Manifest, error) {
+		m := sample("1.5.0")
+		m.Catalog = []App{{ID: "meet", Component: "portal", Name: map[string]string{"en": "M", "ar": "م"}, Path: "/meet/", Services: []string{"meet", "livekit"}}}
+		m.Files["compose.yaml"] = compose
+		body, _ := json.Marshal(m)
+		sig, _ := Sign(body, "k", priv)
+		return Verify(body, sig, keys, now)
+	}
+	m, err := read("name: riwaq\n" + OptionalLine + good + "\nservices: {}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.AppImages(m.Catalog[0]); !slices.Equal(got, []string{"portal", "livekit"}) {
+		t.Errorf("images of the app: %v", got)
+	}
+	if c, ok := m.Image("livekit"); !ok || c.Size != 5 {
+		t.Errorf("livekit: %+v %v", c, ok)
+	}
+	if _, ok := m.Components["livekit"]; ok {
+		t.Error("an optional image counts as a component, which every offline package must hold")
+	}
+	if m, err := read("name: riwaq\nservices: {}\n"); err != nil || len(m.Optional()) != 0 {
+		t.Errorf("a release without any: %v", err)
+	}
+	for name, line := range map[string]string{
+		"a tag":              strings.Replace(good, "@"+digest('2'), ":latest", 1),
+		"of no app":          strings.Replace(good, `"app":"meet"`, `"app":"chat"`, 1),
+		"a component's name": strings.Replace(good, `"livekit":{`, `"admin":{`, 1),
+		"another field":      strings.Replace(good, `"size":5`, `"size":5,"run":"x"`, 1),
+		"twice":              good + "\n" + OptionalLine + good,
+	} {
+		if _, err := read("name: riwaq\n" + OptionalLine + line + "\n"); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

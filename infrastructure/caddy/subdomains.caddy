@@ -3,6 +3,8 @@
 #   RIWAQ_SSO_HOST    for example sso.example.om
 #   RIWAQ_PORTAL_HOST for example portal.example.om
 #   RIWAQ_DRIVE_HOST  for example drive.example.om, once Drive is installed (empty before: no site)
+#   RIWAQ_MEET_HOST   for example meet.example.om, once Meet is installed (empty before: no site)
+#   RIWAQ_APPS        the products installed from the Application Center
 # RIWAQ_DEFAULT_SNI  the certificate for a visitor that names no server, as browsers do for an IP address:
 #                    the setup address while setup hands over, then Admin's host.
 {
@@ -16,13 +18,27 @@ import common.caddy
 	reverse_proxy admin:8080
 }
 
-# Drive's domain shares this block: an empty address drops out of the list, so until Drive is installed there is
-# no Drive site at all (a block of its own would need an address).
-{$RIWAQ_PORTAL_HOST} {$RIWAQ_DRIVE_HOST} {
+# Drive's and Meet's domains share this block: an empty address drops out of the list, so until one is installed
+# there is no site for it at all (a block of its own would need an address).
+{$RIWAQ_PORTAL_HOST} {$RIWAQ_DRIVE_HOST} {$RIWAQ_MEET_HOST} {
 	import riwaq_site
 	@drive expression `{http.request.host} == "{$RIWAQ_DRIVE_HOST}"`
 	handle @drive {
 		reverse_proxy drive:8080
+	}
+	# People enter a meeting on the media server beside Meet through /media/rtc; the rest of the media server (its
+	# interface for programs, its figures) is not routed.
+	@meetmedia {
+		expression `{http.request.host} == "{$RIWAQ_MEET_HOST}" && ",{$RIWAQ_APPS},".contains(",meet-media,")`
+		path /media/rtc /media/rtc/*
+	}
+	handle @meetmedia {
+		uri strip_prefix /media
+		reverse_proxy livekit:7880
+	}
+	@meet expression `{http.request.host} == "{$RIWAQ_MEET_HOST}"`
+	handle @meet {
+		reverse_proxy meet:8080
 	}
 	handle {
 		reverse_proxy portal:8080

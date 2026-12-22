@@ -18,6 +18,7 @@ import (
 
 	"riwaq/agent/internal/backup"
 	"riwaq/agent/internal/settings"
+	"riwaq/agent/release"
 )
 
 // BackupDocker is what backup and restore need from Docker.
@@ -25,6 +26,7 @@ type BackupDocker interface {
 	Docker
 	Exec(ctx context.Context, service string, cmd, env []string, stdin io.Reader, stdout, stderr io.Writer) (int, error)
 	ImageID(ctx context.Context, ref string) (string, error)
+	Remove(ctx context.Context, name string) error
 }
 
 // Backups holds the backup and restore operations.
@@ -51,10 +53,12 @@ var rolePasswords = map[string]string{
 	"riwaq_keycloak": "KEYCLOAK_DB_PASSWORD", "riwaq_admin_owner": "ADMIN_DB_OWNER_PASSWORD", "riwaq_admin_app": "ADMIN_DB_PASSWORD",
 	"riwaq_portal_owner": "PORTAL_DB_OWNER_PASSWORD", "riwaq_portal_app": "PORTAL_DB_PASSWORD",
 	"riwaq_drive_owner": "DRIVE_DB_OWNER_PASSWORD", "riwaq_drive_app": "DRIVE_DB_PASSWORD",
+	"riwaq_meet_owner": "MEET_DB_OWNER_PASSWORD", "riwaq_meet_app": "MEET_DB_PASSWORD",
 }
 
 var images = map[string]string{"admin": "RIWAQ_ADMIN_IMAGE", "agent": "RIWAQ_AGENT_IMAGE", "keycloak": "RIWAQ_KEYCLOAK_IMAGE", "portal": "RIWAQ_PORTAL_IMAGE", "drive": "RIWAQ_DRIVE_IMAGE",
-	"drive-preview": "RIWAQ_DRIVE_PREVIEW_IMAGE"}
+	"drive-preview": "RIWAQ_DRIVE_PREVIEW_IMAGE", "meet": "RIWAQ_MEET_IMAGE", "meet-relay": "RIWAQ_MEET_RELAY_IMAGE", "livekit": "RIWAQ_LIVEKIT_IMAGE",
+	"egress": "RIWAQ_EGRESS_IMAGE", "meet-captions": "RIWAQ_MEET_CAPTIONS_IMAGE"}
 
 func (b Backups) pg() Postgres { return Postgres{Docker: b.Docker} }
 
@@ -484,6 +488,7 @@ func (b Backups) restore(ctx context.Context, r *Run, id, scope string) error {
 	r.Log("info", "The present state is kept as backup %s; restoring that one undoes this restore", safety.ID)
 
 	r.Step("stop", "")
+	before := appServices(b.Dir)
 	services, err := b.Docker.Services(ctx)
 	if err != nil {
 		return err
@@ -620,9 +625,20 @@ func (b Backups) restore(ctx context.Context, r *Run, id, scope string) error {
 	}
 
 	r.Step("start", "")
-	// A restore can bring Drive back where it was not running: it starts too.
-	if scope == backup.Everything && b.driveInstalled() {
-		for _, s := range []string{"rustfs", "drive"} {
+	// The restored settings say which products are installed. One that was not running here starts too; one that was
+	// installed after the backup is taken away, since nothing of the restored state knows it.
+	if scope == backup.Everything {
+		after := appServices(b.Dir)
+		for _, s := range before {
+			if i := slices.Index(stopped, s); i >= 0 && !slices.Contains(after, s) {
+				stopped = slices.Delete(stopped, i, i+1)
+				if err := b.Docker.Remove(ctx, s); err != nil {
+					return failed(err)
+				}
+				r.Log("info", "%s was installed after this backup and is removed", s)
+			}
+		}
+		for _, s := range after {
 			if !slices.Contains(stopped, s) {
 				stopped = append(stopped, s)
 			}
@@ -646,6 +662,26 @@ func (b Backups) restore(ctx context.Context, r *Run, id, scope string) error {
 	}
 	r.Log("info", "Every service is running and healthy")
 	return nil
+}
+
+// appServices are the services of the products installed, by the settings and the release in place.
+func appServices(dir string) []string {
+	raw, err := os.ReadFile(filepath.Join(dir, "release.json"))
+	if err != nil {
+		return nil
+	}
+	var m struct{ Catalog []release.App }
+	if json.Unmarshal(raw, &m) != nil {
+		return nil
+	}
+	installed := (Updates{Dir: dir}).installedApps()
+	var out []string
+	for _, a := range m.Catalog {
+		if slices.Contains(installed, a.ID) {
+			out = append(out, a.Services...)
+		}
+	}
+	return out
 }
 
 func (b Backups) passwords() map[string]string {

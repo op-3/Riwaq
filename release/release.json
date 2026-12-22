@@ -1,12 +1,22 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "channel": "stable",
   "upgradeFrom": "0.1.0",
   "restoresFrom": "0.1.0",
   "recovery": "A failed update puts the previous version back. When the database had already changed, the backup taken before the update is restored.",
   "notes": {
-    "en": [{ "title": "First release of Riwaq", "detail": "Riwaq Portal, Riwaq Admin, single sign-on, Riwaq Agent, updates and backup, and Riwaq Drive from the Application Center.", "kind": "feature" }],
-    "ar": [{ "title": "الإصدار الأول من رِواق", "detail": "بوابة رِواق ولوحة الإدارة والدخول الموحد ووكيل رِواق والتحديثات والنسخ الاحتياطي، ورِواق درايف من مركز التطبيقات.", "kind": "feature" }]
+    "en": [
+      { "title": "Riwaq Meet", "detail": "Video meetings on your own servers: scheduling, guests and a waiting room, screen sharing, breakout rooms, polls and supervision. New and optional: install it from the Application Center. This update changes nothing for organizations that don't.", "kind": "feature" },
+      { "title": "Recordings in Riwaq Drive", "detail": "Meetings are recorded into the organizer's Drive, under the organization's rules. Needs Riwaq Meet and Riwaq Drive.", "kind": "feature" },
+      { "title": "Live captions", "detail": "Optional speech recognition for meetings, on your own server. No sound leaves it.", "kind": "feature" },
+      { "title": "Fixes in Portal, Admin and Drive", "detail": "Restoring a backup from before a product was installed now takes that product away cleanly, and pages fit narrow screens and Arabic better.", "kind": "fix" }
+    ],
+    "ar": [
+      { "title": "اجتماعات رِواق", "detail": "اجتماعات مرئية على خوادمك أنت: جدولة وضيوف وقاعة انتظار ومشاركة شاشة وغرف جانبية واستطلاعات وإشراف. منتج جديد واختياري يُثبَّت من مركز التطبيقات. ولا يغيّر هذا التحديث شيئًا لدى المؤسسات التي لا تثبّته.", "kind": "feature" },
+      { "title": "التسجيلات في رِواق درايف", "detail": "تُحفظ تسجيلات الاجتماعات في درايف منظّم الاجتماع وفق قواعد المؤسسة. تتطلب اجتماعات رِواق ورِواق درايف.", "kind": "feature" },
+      { "title": "الترجمة النصية المباشرة", "detail": "تعرّف اختياري على الكلام في الاجتماعات، على خادمك أنت. لا يخرج منه أي صوت.", "kind": "feature" },
+      { "title": "إصلاحات في البوابة ولوحة الإدارة ودرايف", "detail": "استعادة نسخة احتياطية أُخذت قبل تثبيت منتج تزيل ذلك المنتج الآن على نحو سليم، وصارت الصفحات أنسب للشاشات الضيقة وللعربية.", "kind": "fix" }
+    ]
   },
   "requirements": { "cpus": 2, "memoryMB": 4096, "diskMB": 20480, "docker": "27.0", "downtime": "2-5", "duration": "5-15" },
   "catalog": [
@@ -16,6 +26,30 @@
       "summary": { "en": "Store, share and find every file in one place, on your own servers.", "ar": "احفظ ملفاتك وشاركها واعثر عليها في مكان واحد، على خوادمك أنت." },
       "extra": ["drive-preview"],
       "path": "/drive/", "services": ["drive", "rustfs", "drive-preview"], "database": "riwaq_drive"
+    },
+    {
+      "id": "meet", "component": "meet", "core": false,
+      "name": { "en": "Riwaq Meet", "ar": "اجتماعات رِواق" },
+      "summary": { "en": "Video meetings for two people or hundreds, on your own servers.", "ar": "اجتماعات مرئية لشخصين أو لمئات، على خوادمك أنت." },
+      "path": "/meet/", "services": ["meet", "meet-relay"], "database": "riwaq_meet"
+    },
+    {
+      "id": "meet-media", "component": "meet", "core": false,
+      "name": { "en": "Media server", "ar": "خادم الوسائط" },
+      "summary": { "en": "Carries meetings of more than a few people, on this server.", "ar": "ينقل الاجتماعات التي تضم أكثر من بضعة أشخاص، على هذا الخادم." },
+      "path": "/", "services": ["livekit"], "needs": ["meet"]
+    },
+    {
+      "id": "meet-recording", "component": "meet", "core": false,
+      "name": { "en": "Meeting recording", "ar": "تسجيل الاجتماعات" },
+      "summary": { "en": "Records meetings into the organizer's Riwaq Drive.", "ar": "يسجّل الاجتماعات في رِواق درايف لدى منظّم الاجتماع." },
+      "path": "/", "services": ["meet-bus", "egress"], "needs": ["meet-media", "drive"]
+    },
+    {
+      "id": "meet-captions", "component": "meet", "core": false,
+      "name": { "en": "Live captions", "ar": "الترجمة النصية المباشرة" },
+      "summary": { "en": "Optional speech recognition for Meet, in Arabic and English. Runs on your server.", "ar": "تعرّف اختياري على الكلام في الاجتماعات، بالعربية والإنجليزية. يعمل على خادمك." },
+      "path": "/", "services": ["meet-captions"], "needs": ["meet"]
     }
   ],
   "files": {
@@ -31,6 +65,7 @@
   "migrations": {
     "admin": { "database": "riwaq_admin", "dir": "apps/admin/backend/migrations" },
     "portal": { "database": "riwaq_portal", "dir": "apps/portal/backend/migrations" },
-    "drive": { "database": "riwaq_drive", "dir": "apps/drive/backend/migrations" }
+    "drive": { "database": "riwaq_drive", "dir": "apps/drive/backend/migrations" },
+    "meet": { "database": "riwaq_meet", "dir": "apps/meet/backend/migrations" }
   }
 }

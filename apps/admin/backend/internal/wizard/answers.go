@@ -4,7 +4,9 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"net/mail"
+	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,37 +28,90 @@ type Answers struct {
 	Authorities *Authorities `json:"authorities,omitempty"`
 	// Apps are the products installed with Riwaq. Without an answer, none is.
 	Apps *Apps `json:"apps,omitempty"`
+	// Meetings is asked for only with Riwaq Meet.
+	Meetings *Meetings `json:"meetings,omitempty"`
 }
 
-// Apps: Riwaq Drive, the one product of Phase 1. With a domain per product it needs a domain of its own.
+// Apps are Riwaq Drive and Riwaq Meet. With a domain per product, each needs a domain of its own.
 type Apps struct {
 	Drive     bool   `json:"drive"`
 	DriveHost string `json:"driveHost,omitempty"`
+	Meet      bool   `json:"meet,omitempty"`
+	MeetHost  string `json:"meetHost,omitempty"`
 }
 
 func (p *Apps) check(ad *Address) map[string]string {
 	bad := map[string]string{}
-	p.DriveHost = strings.ToLower(strings.TrimSpace(p.DriveHost))
-	if !p.Drive || ad == nil || ad.Layout != "subdomains" {
-		p.DriveHost = ""
-		return bad
+	own := ad != nil && ad.Layout == "subdomains"
+	taken := []string{}
+	if own {
+		taken = append(taken, ad.AdminHost, ad.SSOHost, ad.PortalHost)
 	}
-	if !hostName.MatchString(p.DriveHost) {
-		bad["driveHost"] = "unknown_host"
-	} else if p.DriveHost == ad.AdminHost || p.DriveHost == ad.SSOHost || p.DriveHost == ad.PortalHost {
-		bad["driveHost"] = "same_host"
+	for _, x := range []struct {
+		field  string
+		chosen bool
+		host   *string
+	}{{"driveHost", p.Drive, &p.DriveHost}, {"meetHost", p.Meet, &p.MeetHost}} {
+		*x.host = strings.ToLower(strings.TrimSpace(*x.host))
+		switch {
+		case !x.chosen || !own:
+			*x.host = ""
+		case !hostName.MatchString(*x.host):
+			bad[x.field] = "unknown_host"
+		case slices.Contains(taken, *x.host):
+			bad[x.field] = "same_host"
+		default:
+			taken = append(taken, *x.host)
+		}
 	}
 	return bad
 }
 
-// CertHosts are the names an uploaded certificate has to cover: Riwaq's own, and Drive's when it has a domain.
+// Meetings is how Riwaq Meet is set up: the address people's devices send sound and picture to, and its optional parts.
+type Meetings struct {
+	MediaAddress string `json:"mediaAddress"`
+	Media        bool   `json:"media"`     // the media server on this server; without it, the organization adds its own later
+	Recording    bool   `json:"recording"` // needs the media server and Drive
+	Captions     bool   `json:"captions"`
+}
+
+func (m *Meetings) check(apps *Apps) map[string]string {
+	bad := map[string]string{}
+	m.MediaAddress = strings.TrimSpace(m.MediaAddress)
+	ip, err := netip.ParseAddr(m.MediaAddress)
+	if err != nil || !ip.Is4() || ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() {
+		bad["mediaAddress"] = "not_ipv4"
+	}
+	m.Recording = m.Recording && m.Media && apps != nil && apps.Drive
+	return bad
+}
+
+// with are the parts to install together with Meet.
+func (m *Meetings) with() string {
+	var out []string
+	for _, p := range []struct {
+		on bool
+		id string
+	}{{m.Media, "meet-media"}, {m.Recording, "meet-recording"}, {m.Captions, "meet-captions"}} {
+		if p.on {
+			out = append(out, p.id)
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+// CertHosts are the names an uploaded certificate has to cover: Riwaq's own, and each product's when it has a domain.
 func (a Answers) CertHosts() []string {
 	if a.Address == nil {
 		return nil
 	}
 	hosts := a.Address.Hosts()
-	if a.Apps != nil && a.Apps.Drive && a.Apps.DriveHost != "" && a.Address.Layout == "subdomains" {
-		hosts = append(hosts, a.Apps.DriveHost)
+	if a.Apps != nil && a.Address.Layout == "subdomains" {
+		for _, h := range []string{a.Apps.DriveHost, a.Apps.MeetHost} {
+			if h != "" {
+				hosts = append(hosts, h)
+			}
+		}
 	}
 	return hosts
 }

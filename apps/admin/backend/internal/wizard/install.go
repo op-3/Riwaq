@@ -418,18 +418,33 @@ func (s *Server) realSteps() Steps {
 			}
 			return &failed{"admin_not_ready", "Riwaq Admin started but does not answer. Its log says why."}
 		}},
-		// Riwaq Drive, when it was chosen: the Agent installs it from the release, as the Application Center does.
+		// The products that were chosen: the Agent installs them from the release, as the Application Center does.
 		{"apps", func(ctx context.Context, wk *work) error {
-			if wk.a.Apps == nil || !wk.a.Apps.Drive {
+			apps := wk.a.Apps
+			if apps == nil || !apps.Drive && !apps.Meet {
 				wk.log("info", "No app was chosen. Apps can be installed later from the Application Center.")
 				return nil
 			}
-			wk.log("info", "Installing Riwaq Drive")
-			params := map[string]string{"app": "drive", "backup": "no"}
-			if wk.a.Apps.DriveHost != "" {
-				params["host"] = wk.a.Apps.DriveHost
+			install := func(name string, params map[string]string) error {
+				wk.log("info", "Installing %s", name)
+				params["backup"] = "no" // there is nothing to back up yet
+				for k, v := range params {
+					if v == "" {
+						delete(params, k)
+					}
+				}
+				return s.operation(ctx, wk, "app.install", params)
 			}
-			return s.operation(ctx, wk, "app.install", params)
+			if apps.Drive {
+				if err := install("Riwaq Drive", map[string]string{"app": "drive", "host": apps.DriveHost}); err != nil {
+					return err
+				}
+			}
+			if apps.Meet {
+				m := wk.a.Meetings
+				return install("Riwaq Meet", map[string]string{"app": "meet", "host": apps.MeetHost, "mediaIP": m.MediaAddress, "with": m.with()})
+			}
+			return nil
 		}},
 	}
 }

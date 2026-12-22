@@ -75,6 +75,28 @@ func (c *Client) Untag(ctx context.Context, local string) error {
 	return err
 }
 
+var volumeName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,40}$`)
+
+// RemoveVolume deletes one of the installation's volumes, by the name compose.yaml gives it. Only a volume that
+// Compose made for this project is touched, and Docker refuses while a container still has it.
+func (c *Client) RemoveVolume(ctx context.Context, name string) error {
+	if !volumeName.MatchString(name) {
+		return fmt.Errorf("engine: refused volume %q", name)
+	}
+	full := c.project + "_" + name
+	var v struct{ Labels map[string]string }
+	if err := c.do(ctx, http.MethodGet, "/volumes/"+full, nil, &v); err != nil {
+		if strings.Contains(err.Error(), "answered 404") {
+			return nil
+		}
+		return err
+	}
+	if v.Labels["com.docker.compose.project"] != c.project {
+		return fmt.Errorf("engine: volume %q is not this installation's", full)
+	}
+	return c.do(ctx, http.MethodDelete, "/volumes/"+full, nil, nil)
+}
+
 // Version is the Docker Engine's version, major.minor.patch.
 func (c *Client) Version(ctx context.Context) (string, error) {
 	var v struct{ Version string }

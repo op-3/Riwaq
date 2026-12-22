@@ -97,6 +97,7 @@ export default [
     route("setup/email", "routes/setup-email.tsx"),
     route("setup/security", "routes/setup-security.tsx"),
     route("setup/apps", "routes/setup-apps.tsx"),
+    route("setup/meetings", "routes/setup-meetings.tsx"),
     route("setup/review", "routes/setup-review.tsx"),
     route("setup/install", "routes/setup-install.tsx"),
     route("setup/log", "routes/setup-log.tsx"),

@@ -2,7 +2,7 @@
 // preparing a controlled release for tests.
 //
 //	riwaq-release keygen -id ID -out FILE         new signing key (private seed to FILE, mode 0600); prints the public key
-//	riwaq-release build -def release/release.json -images images.json -files DIR -commit SHA [-published RFC3339] -out FILE
+//	riwaq-release build -def release/release.json -images images.json [-optional optional.json] -files DIR -commit SHA [-published RFC3339] -out FILE
 //	riwaq-release sign -id ID -out FILE MANIFEST  signs with the key in $RIWAQ_SIGNING_KEY (base64 seed) or -key FILE
 //	riwaq-release verify -keys "id=base64,…" MANIFEST SIGNATURE
 //	riwaq-release sums -out SHA256SUMS FILE…      checksums of the release's files
@@ -111,6 +111,7 @@ var migration = regexp.MustCompile(`^([0-9]+)_[a-z0-9_]+\.sql$`)
 func build(args []string) error {
 	f := flag.NewFlagSet("build", flag.ExitOnError)
 	defPath, images, files := f.String("def", "release/release.json", ""), f.String("images", "", "images.json from the image builds"), f.String("files", ".", "repository root")
+	optional := f.String("optional", "", "optional.json: the images only some installations have, each with its app")
 	commit, published, out := f.String("commit", "", ""), f.String("published", "", "RFC 3339; default now"), f.String("out", "", "")
 	f.Parse(args)
 	var def definition
@@ -155,6 +156,21 @@ func build(args []string) error {
 			return err
 		}
 		m.Files[name] = string(b)
+	}
+	if *optional != "" {
+		var o map[string]release.Optional
+		if err := readJSON(*optional, &o); err != nil {
+			return err
+		}
+		line, err := json.Marshal(o)
+		if err != nil {
+			return err
+		}
+		empty := release.OptionalLine + "{}\n"
+		if strings.Count(m.Files["compose.yaml"], empty) != 1 {
+			return errors.New("compose.yaml has no empty line for the optional images")
+		}
+		m.Files["compose.yaml"] = strings.Replace(m.Files["compose.yaml"], empty, release.OptionalLine+string(line)+"\n", 1)
 	}
 	body, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {

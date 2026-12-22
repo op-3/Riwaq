@@ -59,7 +59,7 @@ const en: Messages = {
     captionsNeed: "Captions need the caption service", captionsNeed_ready: "It is working.", captionsNeed_down: "It is not ready. People see that captions are unavailable.", captionsNeed_off: "It is optional and not installed. Until it is, meetings have no captions.",
   },
   m: {
-    allowed: "Allowed connection modes", oneMode: "Allow at least one mode", oneModeHint: "Without one, no meeting can start.", noServer: "No server is available", upTo: { one: "Up to {count} person", other: "Up to {count} people" },
+    allowed: "Allowed connection modes", fromNext: "Changes apply to meetings that start after you save. Meetings already running keep the settings they started with.", oneMode: "Allow at least one mode", oneModeHint: "Without one, no meeting can start.", noServer: "No server is available", upTo: { one: "Up to {count} person", other: "Up to {count} people" },
     directHint: "People's devices send to each other. The best delay for two people, and no load on the server.", directNote: "People in the meeting can see each other's network address.", hostHint: "One person's computer receives everyone and sends to each. Uses that computer's processor and connection.", hostNote: "Picked only when a computer qualifies. No recording, captions or end-to-end encryption.",
     sfuHint: "Everyone sends to a media server, which passes it on. For larger meetings, recording, captions and end-to-end encryption.", sfuNote: "Capacity depends on the servers.",
     default: "How meetings connect", defaultHint: "Automatic picks for each meeting, and changes when people join or something fails.", organizerChooses: "Organizers can choose the mode", directMax: "Direct for up to", directMaxHint: "Above this, automatic uses a host device or a server.",
@@ -197,7 +197,7 @@ const ar: Messages = {
     captionsNeed: "تحتاج الترجمة النصية إلى خدمتها", captionsNeed_ready: "الخدمة تعمل.", captionsNeed_down: "الخدمة غير جاهزة. ويظهر للأشخاص أن الترجمة النصية غير متاحة.", captionsNeed_off: "الخدمة اختيارية وغير مثبّتة. وحتى تُثبَّت لا توجد ترجمة نصية في الاجتماعات.",
   },
   m: {
-    allowed: "أنماط الاتصال المسموحة", oneMode: "اسمح بنمط واحد على الأقل", oneModeHint: "من دونه لا يمكن بدء أي اجتماع.", noServer: "لا يوجد خادم متاح", upTo: { one: "حتى شخص واحد", two: "حتى شخصين", few: "حتى {count} أشخاص", many: "حتى {count} شخصًا", other: "حتى {count} شخص" },
+    allowed: "أنماط الاتصال المسموحة", fromNext: "تسري التغييرات على الاجتماعات التي تبدأ بعد الحفظ. وتبقى الاجتماعات الجارية على ما بدأت به.", oneMode: "اسمح بنمط واحد على الأقل", oneModeHint: "من دونه لا يمكن بدء أي اجتماع.", noServer: "لا يوجد خادم متاح", upTo: { one: "حتى شخص واحد", two: "حتى شخصين", few: "حتى {count} أشخاص", many: "حتى {count} شخصًا", other: "حتى {count} شخص" },
     directHint: "ترسل الأجهزة بعضها إلى بعض. أقل تأخير لشخصين، ولا حِمل على الخادم.", directNote: "يمكن لمن في الاجتماع رؤية عناوين شبكات بعضهم.", hostHint: "يستقبل حاسوب أحد المشاركين الجميع ويرسل إلى كل منهم. ويستهلك معالج ذلك الحاسوب واتصاله.", hostNote: "يُختار فقط عند توفر حاسوب مؤهل. دون تسجيل أو ترجمة نصية أو تشفير بين الطرفين.",
     sfuHint: "يرسل الجميع إلى خادم وسائط ينقل البث إلى الباقين. للاجتماعات الأكبر والتسجيل والترجمة النصية والتشفير بين الطرفين.", sfuNote: "تعتمد السعة على الخوادم.",
     default: "كيف تتصل الاجتماعات", defaultHint: "يختار النمط التلقائي لكل اجتماع، ويتغير عند انضمام أشخاص أو حدوث عطل.", organizerChooses: "يمكن للمنظّمين اختيار النمط", directMax: "مباشر حتى", directMaxHint: "فوق هذا العدد يستخدم النمط التلقائي جهاز المضيف أو الخادم.",

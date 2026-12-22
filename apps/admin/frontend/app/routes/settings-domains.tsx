@@ -9,7 +9,7 @@ import { useCan } from "../lib/me";
 import { useAction } from "../lib/use-action";
 import type { Route } from "./+types/settings-domains";
 
-type Domains = { layout: "single-domain" | "subdomains"; domains: { part: "admin" | "sso" | "portal" | "drive"; url: string }[]; certificate: "public" | "uploaded" | "unknown"; email?: string; agent: AgentConnection };
+type Domains = { layout: "single-domain" | "subdomains"; domains: { part: "admin" | "sso" | "portal" | "drive" | "meet"; url: string }[]; certificate: "public" | "uploaded" | "unknown"; email?: string; agent: AgentConnection };
 
 export async function clientLoader({ request }: Route.ClientLoaderArgs) {
   return api.get<Domains>("/settings/domains", undefined, request.signal);
@@ -44,14 +44,14 @@ function Change({ d, onClose }: { d: Domains; onClose: () => void }) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const { busy, run, failure } = useAction("inline");
-  const drive = d.domains.some((x) => x.part === "drive");
+  const drive = d.domains.some((x) => x.part === "drive"), meet = d.domains.some((x) => x.part === "meet");
   const [layout, setLayout] = useState(d.layout);
-  const [v, setV] = useState({ site: "", adminHost: "", ssoHost: "", portalHost: "", driveHost: "", email: d.email ?? "" });
+  const [v, setV] = useState({ site: "", adminHost: "", ssoHost: "", portalHost: "", driveHost: "", meetHost: "", email: d.email ?? "" });
   const input = (k: keyof typeof v, label: string, placeholder: string) => (
     <Field label={label}><TextInput ltr required value={v[k]} placeholder={placeholder} onChange={(e) => setV({ ...v, [k]: e.target.value.trim().toLowerCase() })} /></Field>
   );
   const submit = async () => {
-    const body = layout === "single-domain" ? { layout, site: v.site, email: v.email } : { layout, adminHost: v.adminHost, ssoHost: v.ssoHost, portalHost: v.portalHost, driveHost: drive ? v.driveHost : "", email: v.email };
+    const body = layout === "single-domain" ? { layout, site: v.site, email: v.email } : { layout, adminHost: v.adminHost, ssoHost: v.ssoHost, portalHost: v.portalHost, driveHost: drive ? v.driveHost : "", meetHost: meet ? v.meetHost : "", email: v.email };
     let op: Operation | undefined;
     if (await run(async () => { op = await api.post<Operation>("/settings/domains", { ...body, key: crypto.randomUUID() }); }, t("domains.started")) && op) void navigate(`/monitoring/agent/operations/${op.id}`);
   };
@@ -68,6 +68,7 @@ function Change({ d, onClose }: { d: Domains; onClose: () => void }) {
         {input("adminHost", t("domains.parts.admin"), "admin.example.com")}
         {input("ssoHost", t("domains.parts.sso"), "id.example.com")}
         {drive && input("driveHost", t("domains.parts.drive"), "drive.example.com")}
+        {meet && input("meetHost", t("domains.parts.meet"), "meet.example.com")}
       </>}
       {d.certificate === "public" ? <Field label={t("domains.email")} hint={t("domains.emailHint")}><TextInput ltr type="email" required value={v.email} onChange={(e) => setV({ ...v, email: e.target.value.trim() })} /></Field>
         : <Alert tone="info" title={t("domains.keepsCertificate")}>{t("domains.keepsCertificateHint")}</Alert>}

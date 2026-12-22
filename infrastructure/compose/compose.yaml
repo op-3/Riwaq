@@ -6,6 +6,10 @@
 # digest; the others are pinned by digest here.
 name: riwaq
 
+# The images that only some installations have, with their digests: filled in when a release is built (see
+# services/agent/release, Optional).
+x-riwaq-optional: {}
+
 x-service: &service
   restart: unless-stopped
   labels: { riwaq.installation: "riwaq" }
@@ -30,6 +34,9 @@ services:
       # Drive's roles, when the installation was created with Drive. Otherwise the Agent makes them when it installs Drive.
       DRIVE_DB_OWNER_PASSWORD: "${DRIVE_DB_OWNER_PASSWORD:-}"
       DRIVE_DB_PASSWORD: "${DRIVE_DB_PASSWORD:-}"
+      # Meet's, the same way.
+      MEET_DB_OWNER_PASSWORD: "${MEET_DB_OWNER_PASSWORD:-}"
+      MEET_DB_PASSWORD: "${MEET_DB_PASSWORD:-}"
     volumes:
       - database:/var/lib/postgresql
       - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
@@ -101,7 +108,7 @@ services:
       KEYCLOAK_SERVICE_SECRET: "${KEYCLOAK_SERVICE_SECRET}"
       SESSION_KEY: "${SESSION_KEY}"
       # Each product's full address, from the addresses chosen at setup; Portal reads them from Admin's feed.
-      APP_ADDRESSES: "admin=${ADMIN_URL:-},sso=${SSO_URL:-},portal=${PORTAL_URL:-},drive=${DRIVE_URL:-}"
+      APP_ADDRESSES: "admin=${ADMIN_URL:-},sso=${SSO_URL:-},portal=${PORTAL_URL:-},drive=${DRIVE_URL:-},meet=${MEET_URL:-}"
       # Portal: its sign-in client (made by "admin provision" and the wizard), and the secret it reads the directory with.
       PORTAL_URL: "${PORTAL_URL:-}"
       PORTAL_INTERNAL_URL: http://portal:8080
@@ -115,7 +122,12 @@ services:
       # Drive's private listener, where Admin asks for the figures of its Drive pages. Never behind the proxy.
       DRIVE_ADMIN_URL: http://drive:8090
       DRIVE_OIDC_CLIENT_SECRET: "${DRIVE_OIDC_CLIENT_SECRET:-}"
-      FEED_SECRETS: "portal=${PORTAL_FEED_SECRET},drive=${DRIVE_FEED_SECRET:-}"
+      # Meet, the same way: registered once MEET_URL is set, managed through its private listener.
+      MEET_URL: "${MEET_URL:-}"
+      MEET_INTERNAL_URL: http://meet:8080
+      MEET_ADMIN_URL: http://meet:8090
+      MEET_OIDC_CLIENT_SECRET: "${MEET_OIDC_CLIENT_SECRET:-}"
+      FEED_SECRETS: "portal=${PORTAL_FEED_SECRET},drive=${DRIVE_FEED_SECRET:-},meet=${MEET_FEED_SECRET:-}"
       # owner/name of the GitHub repository that publishes Riwaq. Empty: Admin does not look for releases, and
       # updates come from offline packages. Nothing about this installation is sent.
       RELEASE_REPOSITORY: "${RIWAQ_RELEASE_REPOSITORY:-}"
@@ -189,6 +201,8 @@ services:
       SESSION_KEY: "${DRIVE_SESSION_KEY:-}"
       DIRECTORY_URL: http://admin:8090
       DIRECTORY_SECRET: "${DRIVE_FEED_SECRET:-}"
+      # Meet puts recordings in their owners' Drive through the private listener, with a secret of its own.
+      MEET_SECRET: "${MEET_DRIVE_SECRET:-}"
       # Admin's figures and nothing else, with the same secret; the proxy only knows :8080.
       INTERNAL_LISTEN: ":8090"
       STORAGE_ENDPOINT: http://rustfs:9000
@@ -240,6 +254,214 @@ services:
     mem_limit: 2g
     cpus: 2
     pids_limit: 512
+    stop_grace_period: 10s
+
+  # Riwaq Meet, installed by the Agent from the Application Center or the setup wizard. Its parts are Compose
+  # profiles of their own, so that only what is used runs:
+  #   meet            Meet itself and the relay
+  #   meet-media      the media server (LiveKit) for meetings of more than two people
+  #   meet-recording  the recorder (LiveKit Egress) and the small queue it shares with the media server
+  #   meet-captions   live captions
+  # Published ports: 3478 UDP and TCP (relay), 7882 UDP and 7881 TCP (media). Everything else is on private networks.
+  meet:
+    <<: *service
+    image: "${RIWAQ_MEET_IMAGE:-riwaq/meet:not-installed}"
+    profiles: [meet]
+    command: ["serve"]
+    environment:
+      PUBLIC_URL: "${MEET_URL:-}"
+      LISTEN: ":8080"
+      TRUSTED_PROXIES: "${RIWAQ_EDGE_SUBNET}"
+      DATABASE_URL: "postgres://riwaq_meet_app:${MEET_DB_PASSWORD:-}@postgres:5432/riwaq_meet?sslmode=disable"
+      DATABASE_OWNER_URL: "postgres://riwaq_meet_owner:${MEET_DB_OWNER_PASSWORD:-}@postgres:5432/riwaq_meet?sslmode=disable"
+      VALKEY_ADDR: valkey:6379
+      VALKEY_PASSWORD: "${VALKEY_PASSWORD}"
+      KEYCLOAK_URL: "http://keycloak:8080${SSO_PATH:-}"
+      OIDC_ISSUER: "${SSO_URL:-}/realms/riwaq"
+      OIDC_CLIENT_SECRET: "${MEET_OIDC_CLIENT_SECRET:-}"
+      SESSION_KEY: "${MEET_SESSION_KEY:-}"
+      DIRECTORY_URL: http://admin:8090
+      DIRECTORY_SECRET: "${MEET_FEED_SECRET:-}"
+      # Admin's pages for Meet, with the same secret; the proxy only knows :8080.
+      INTERNAL_LISTEN: ":8090"
+      # The media server beside it, once installed: "/media" is its path under Meet's own address, where the web
+      # server passes on nothing but the way into a meeting.
+      LIVEKIT_URL: "${MEET_LIVEKIT_URL:-}"
+      LIVEKIT_API_URL: http://livekit:7880
+      LIVEKIT_KEY: meet
+      # Media servers and relays added in Admin may have certificates of the organization's own authorities.
+      TRUST_DIR: /etc/riwaq/trust
+      LIVEKIT_SECRET: "${MEET_LIVEKIT_SECRET:-}"
+      LIVEKIT_METRICS_URL: http://livekit:6789/metrics
+      LIVEKIT_MAX_PEOPLE: "${MEET_MEDIA_PEOPLE:-}"
+      MEDIA_ADDRESS: "${MEET_MEDIA_IP:-}"
+      MEDIA_TCP_PORT: "${MEET_TCP_PORT:-7881}"
+      TURN_URLS: "stun:${MEET_MEDIA_IP:-}:${MEET_RELAY_PORT:-3478},turn:${MEET_MEDIA_IP:-}:${MEET_RELAY_PORT:-3478}?transport=udp,turn:${MEET_MEDIA_IP:-}:${MEET_RELAY_PORT:-3478}?transport=tcp"
+      TURN_SECRET: "${MEET_TURN_SECRET:-}"
+      # Recording, once the recorder is installed, into the organizer's Drive.
+      RECORDINGS_DIR: "${MEET_RECORDINGS_DIR:-}"
+      EGRESS_RECORDINGS_DIR: /recordings
+      DRIVE_INTERNAL_URL: "${MEET_DRIVE_URL:-}"
+      DRIVE_SECRET: "${MEET_DRIVE_SECRET:-}"
+      CAPTIONS_URL: "${MEET_CAPTIONS_URL:-}"
+      CAPTIONS_SECRET: "${MEET_CAPTIONS_SECRET:-}"
+      METRICS_LISTEN: ":9100"
+      METRICS_TOKEN: "${METRICS_TOKEN:-}"
+    volumes:
+      - ./trust:/etc/riwaq/trust:ro
+      - meet-recordings:/recordings
+    networks: [data, edge, captions, metrics]
+    read_only: true
+    cap_drop: [ALL]
+    stop_grace_period: 30s
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+      admin: { condition: service_healthy }
+
+  # The relay (coturn), for people whose network blocks direct connections and UDP. Only port 3478 is published:
+  # an address it gives out is reachable from the relay itself and through what it sends, so two relayed people
+  # reach each other inside it and no range of ports has to be opened. Private addresses are refused, except its
+  # own and the media server's, so that nobody can reach the organization's network through it. Relay over TLS on
+  # port 443 needs an address of its own, since the web server holds 443 here: see Admin, Meet, Media.
+  meet-relay:
+    <<: *service
+    image: "${RIWAQ_MEET_RELAY_IMAGE:-riwaq/meet-relay:not-installed}"
+    profiles: [meet]
+    entrypoint: ["/bin/sh", "-c"]
+    # People who can use only the relay reach the media server through it as well. Both run here, and a server can't always
+    # reach its own public address, so the relay takes that address to mean the media server beside it. Docker may give
+    # the media server another address when it starts again; the relay then starts again with the new one.
+    # The secret reaches it in a private in-memory file, so it never appears among its arguments.
+    command:
+      - >-
+        umask 077 && printf 'use-auth-secret\nstatic-auth-secret=%s\n' "$$TURN_SECRET" > /run/riwaq/relay.conf;
+        trap 'kill $$pid; wait $$pid; exit 0' TERM INT;
+        while :; do
+        ip="$$(getent ahostsv4 livekit | awk 'NR==1{print $$1}')";
+        if [ -z "$$pid" ] || [ -n "$$ip" ] && [ "$$ip" != "$$was" ]; then
+        [ -n "$$pid" ] && kill $$pid && wait $$pid;
+        was="$$ip";
+        turnserver -c /run/riwaq/relay.conf --log-file=stdout --simple-log --pidfile=/run/riwaq/relay.pid
+        --listening-port=3478 --min-port=49160 --max-port=65535 --realm=riwaq --fingerprint --no-tls
+        --no-multicast-peers --no-tcp-relay --user-quota=24 --total-quota=4000
+        --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255 --denied-peer-ip=100.64.0.0-100.127.255.255
+        --denied-peer-ip=127.0.0.0-127.255.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255
+        --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+        --allowed-peer-ip="$$(hostname -i | cut -d' ' -f1)" --allowed-peer-ip="$$MEDIA_ADDRESS"
+        $${ip:+--external-ip=$$MEDIA_ADDRESS/$$ip --allowed-peer-ip=$$ip} & pid=$$!;
+        fi;
+        sleep 10 & wait $$!; kill -0 $$pid || exit 1;
+        done
+    environment:
+      TURN_SECRET: "${MEET_TURN_SECRET:-}"
+      MEDIA_ADDRESS: "${MEET_MEDIA_IP:-}"
+    ports:
+      - "${MEET_RELAY_PORT:-3478}:3478/udp"
+      - "${MEET_RELAY_PORT:-3478}:3478/tcp"
+    networks: [edge]
+    read_only: true
+    tmpfs: ["/run/riwaq:size=1m,mode=1777", "/var/lib/coturn:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    # Its program file carries this capability; without it here it could not be started at all. Nothing gains it.
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 512m
+    healthcheck: { test: ["CMD", "turnutils_stunclient", "-p", "3478", "127.0.0.1"], interval: 15s, timeout: 5s, retries: 4, start_period: 10s }
+
+  # The media server (LiveKit). It works alone: LiveKit servers that share a Redis become one cluster, and Meet
+  # itself decides which server holds a meeting. Its interface (7880) and figures are on private networks; the web
+  # server passes on only /rtc.
+  livekit:
+    <<: *service
+    image: "${RIWAQ_LIVEKIT_IMAGE:-riwaq/livekit:not-installed}"
+    profiles: [meet-media]
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        log_level: warn
+        prometheus: { port: 6789 }
+        rtc:
+          node_ip: "${MEET_MEDIA_IP:-127.0.0.1}"
+          use_external_ip: false
+          # Only on the network its port is published to. It is on two, and offers its public address for one of them:
+          # for the wrong one, nobody would be answered over UDP.
+          ips: { includes: ["${RIWAQ_EDGE_SUBNET}"] }
+          udp_port: ${MEET_UDP_PORT:-7882}
+          tcp_port: ${MEET_TCP_PORT:-7881}
+          turn_servers:
+            - { host: "${MEET_MEDIA_IP:-127.0.0.1}", port: ${MEET_RELAY_PORT:-3478}, protocol: udp, secret: "${MEET_TURN_SECRET:-}", ttl: 14400 }
+            - { host: "${MEET_MEDIA_IP:-127.0.0.1}", port: ${MEET_RELAY_PORT:-3478}, protocol: tcp, secret: "${MEET_TURN_SECRET:-}", ttl: 14400 }
+        keys:
+          meet: "${MEET_LIVEKIT_SECRET:-}"
+        redis:
+          address: "${MEET_BUS_ADDR:-}"
+          password: "${MEET_BUS_PASSWORD:-}"
+    ports:
+      - "${MEET_UDP_PORT:-7882}:${MEET_UDP_PORT:-7882}/udp"
+      - "${MEET_TCP_PORT:-7881}:${MEET_TCP_PORT:-7881}/tcp"
+    networks: [edge, media]
+    read_only: true
+    cap_drop: [ALL]
+    stop_grace_period: 30s
+    depends_on:
+      meet-bus: { condition: service_healthy, required: false }
+    healthcheck: { test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:7880/"], interval: 10s, timeout: 4s, retries: 6, start_period: 15s }
+
+  # Where the media server and the recorder find each other. A store of its own, not Riwaq's: both face the
+  # internet, and Riwaq's holds everybody's sessions. In memory only.
+  meet-bus:
+    <<: *service
+    image: valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+    profiles: [meet-recording]
+    command: ["sh", "-c", 'printf "requirepass %s\n" "$$VALKEY_PASSWORD" | exec valkey-server - --save "" --appendonly no --maxmemory 64mb']
+    environment: { VALKEY_PASSWORD: "${MEET_BUS_PASSWORD:-}", REDISCLI_AUTH: "${MEET_BUS_PASSWORD:-}" }
+    networks: [media]
+    healthcheck: { test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG"], interval: 5s, timeout: 3s, retries: 30 }
+
+  # The recorder (LiveKit Egress): a browser without a screen that joins a recorded meeting and writes a film of it
+  # into a volume it shares with Meet, which moves the finished file into Drive and removes it here.
+  egress:
+    <<: *service
+    image: "${RIWAQ_EGRESS_IMAGE:-riwaq/egress:not-installed}"
+    profiles: [meet-recording]
+    environment:
+      EGRESS_CONFIG_BODY: |
+        api_key: meet
+        api_secret: "${MEET_LIVEKIT_SECRET:-}"
+        ws_url: ws://livekit:7880
+        health_port: 8080
+        log_level: warn
+        redis:
+          address: meet-bus:6379
+          password: "${MEET_BUS_PASSWORD:-}"
+        cpu_cost:
+          room_composite_cpu_cost: ${MEET_RECORDING_CPUS:-2}
+    volumes:
+      - meet-recordings:/recordings
+    networks: [media, edge]
+    shm_size: 1gb
+    mem_limit: 4g
+    stop_grace_period: 60s
+    depends_on:
+      meet-bus: { condition: service_healthy }
+      livekit: { condition: service_healthy, required: false }
+      meet: { condition: service_started, required: false }
+    healthcheck: { test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/"], interval: 10s, timeout: 4s, retries: 6, start_period: 20s }
+
+  # Live captions: speech recognition on this server. Only Meet reaches it. It fetches the models an administrator
+  # chooses through captions-out, which has a way out and nothing else on it; no sound ever leaves the server.
+  meet-captions:
+    <<: *service
+    image: "${RIWAQ_MEET_CAPTIONS_IMAGE:-riwaq/meet-captions:not-installed}"
+    profiles: [meet-captions]
+    environment:
+      CAPTIONS_SECRET: "${MEET_CAPTIONS_SECRET:-}"
+    volumes:
+      - meet-models:/data
+    networks: [captions, captions-out]
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cap_drop: [ALL]
     stop_grace_period: 10s
 
   # Prometheus: the metrics of Admin, Portal and Drive, and through Admin what the Agent measures, kept 90 days
@@ -363,6 +585,8 @@ services:
       RIWAQ_PORTAL_HOST: "${RIWAQ_PORTAL_HOST:-}"
       # Drive's own domain in the subdomain layout, once it is installed.
       RIWAQ_DRIVE_HOST: "${RIWAQ_DRIVE_HOST:-}"
+      # Meet's, the same way.
+      RIWAQ_MEET_HOST: "${RIWAQ_MEET_HOST:-}"
       RIWAQ_APPS: "${RIWAQ_APPS:-}"
       RIWAQ_SETUP_SITES: "${RIWAQ_SETUP_SITES:-}"
       RIWAQ_DEFAULT_SNI: "${RIWAQ_DEFAULT_SNI:?the installer sets the default server name}"
@@ -380,6 +604,10 @@ volumes:
   caddy: { labels: { riwaq.installation: "riwaq" } }
   # Drive's files. Kept when Drive is turned off or the installation is updated.
   storage: { labels: { riwaq.installation: "riwaq" } }
+  # Recordings on their way from the recorder to Drive.
+  meet-recordings: { labels: { riwaq.installation: "riwaq" } }
+  # The speech models an administrator installed.
+  meet-models: { labels: { riwaq.installation: "riwaq" } }
   # Prometheus's history.
   prometheus: { labels: { riwaq.installation: "riwaq" } }
   # The scanner's signatures, so that starting it again does not download them all.
@@ -404,6 +632,17 @@ networks:
     labels: { riwaq.installation: "riwaq" }
   # The scanner's way to its signature updates. Nothing else is on it.
   scan-out:
+    labels: { riwaq.installation: "riwaq" }
+  # The media server, the recorder and their queue, with no way out.
+  media:
+    internal: true
+    labels: { riwaq.installation: "riwaq" }
+  # Meet and the caption service only, with no way out.
+  captions:
+    internal: true
+    labels: { riwaq.installation: "riwaq" }
+  # The caption service's way to the models it installs. Nothing else is on it.
+  captions-out:
     labels: { riwaq.installation: "riwaq" }
   edge:
     labels: { riwaq.installation: "riwaq" }

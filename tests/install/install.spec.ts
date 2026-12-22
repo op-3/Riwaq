@@ -1,18 +1,14 @@
-import { createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { admin, code } from "./administrator";
 
 const env = (name: string) => process.env[name]!;
-const admin = { first: "Noura", last: "Al-Harbi", email: "noura@wahat.example", password: "a calm river at dawn 7" };
 
-/** The six digits that an authenticator app shows for a setup key. */
-function code(secret: string, at = Date.now()) {
-  const bits = [...secret.replace(/\s|=/g, "")].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
-  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
-  const mac = createHmac("sha1", key).update(counter).digest();
-  return String((mac.readUInt32BE(mac[19]! & 15) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+/** An operation's page, followed until it says what it should; a failure is told at once, with the page's words. */
+async function finished(page: Page, words: string) {
+  const done = page.getByText(words), failed = page.getByText("Failed", { exact: true }).first();
+  await expect(done.or(failed).first()).toBeVisible({ timeout: 10 * 60_000 });
+  if (await failed.isVisible()) throw new Error(`it failed: ${await page.locator("main").innerText()}`);
 }
 
 const next = (page: Page) => page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -22,7 +18,7 @@ test("a new server is set up through the wizard, and its administrator signs in 
   page.on("pageerror", (e) => errors.push(e.message));
 
   // The wizard is at the server's own address. The code of the first run was replaced by the rerun.
-  await page.goto("https://127.0.0.1/");
+  await page.goto(`https://${env("RIWAQ_TEST_BIND")}/`);
   await expect(page).toHaveURL(/\/setup$/);
   await expect(page.getByRole("heading", { name: "Set up Riwaq on your server" })).toBeVisible();
   await page.getByLabel("Setup code").fill(env("RIWAQ_FIRST_CODE"));
@@ -94,13 +90,24 @@ test("a new server is set up through the wizard, and its administrator signs in 
   const withDrive = process.env.RIWAQ_DRIVE_FROM === "setup";
   const chooseDrive = page.getByRole("checkbox", { name: /^Install\W*Riwaq Drive\W*$/ });
   await expect(chooseDrive).toBeChecked();
-  if (!withDrive) await chooseDrive.uncheck();
+  // Riwaq Meet is not, since it needs ports of its own. Chosen, it adds a step.
+  const chooseMeet = page.getByRole("checkbox", { name: /^Install\W*Riwaq Meet\W*$/ });
+  await expect(chooseMeet).not.toBeChecked();
+  if (withDrive) await chooseMeet.check(); else await chooseDrive.uncheck();
   await next(page);
+  if (withDrive) {
+    await expect(page.getByRole("heading", { name: "Meetings", level: 1 })).toBeVisible();
+    await page.getByLabel("Public address for media").fill("not an address");
+    await next(page);
+    await expect(page.getByText("Enter an IPv4 address, such as 203.0.113.24")).toBeVisible();
+    await page.getByLabel("Public address for media").fill(env("RIWAQ_MEDIA_IP"));
+    await next(page);
+  }
 
   await expect(page.getByRole("heading", { name: "Check and install" })).toBeVisible();
   const review = page.locator("dl");
   for (const text of ["Wahat Authority", admin.email, "riwaq.localhost, own certificate", "Wahat Directory CA", "Managed by Riwaq, on this server", "Not set up", "Standard",
-    withDrive ? "Riwaq Drive" : "None now, the Application Center later"]) await expect(review).toContainText(text);
+    withDrive ? "Riwaq Drive, Riwaq Meet" : "None now, the Application Center later"]) await expect(review).toContainText(text);
   await page.getByRole("button", { name: "Install Riwaq" }).click();
 
   // The real install: the Agent starts the services, the wizard sets up the sign-in service and the organization.
@@ -123,7 +130,9 @@ test("a new server is set up through the wizard, and its administrator signs in 
   // The standard level chosen in the wizard asks administrators for two steps: the first sign-in sets one up.
   const secret = page.locator("#kc-totp-secret-key");
   await expect(secret).toBeVisible({ timeout: 30_000 });
-  await page.locator('input[name="totp"]').fill(code((await secret.textContent())!));
+  const key = (await secret.textContent())!;
+  writeFileSync(`${env("RIWAQ_SESSION")}.key`, key); // the tests after this one confirm the sign-in with it
+  await page.locator('input[name="totp"]').fill(code(key));
   await page.locator("#saveTOTPBtn").click();
   const inAdmin = () => /^https:\/\/riwaq\.localhost\/admin\//.test(page.url());
   const recovery = page.locator("#saveRecoveryAuthnCodesBtn");
@@ -181,8 +190,8 @@ test("a new server is set up through the wizard, and its administrator signs in 
   await expect(page.getByRole("heading", { level: 2, name: "Riwaq Drive" })).toBeVisible();
   if (withDrive) {
     // Setup installed it: the Application Center offers to manage it, not to install it again.
-    await expect(page.getByRole("link", { name: "Manage" })).toBeVisible();
-    await expect(page.getByText(/^Installed, version /)).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Manage\W*Riwaq (Drive|Meet)/ })).toHaveCount(2);
+    await expect(page.getByText(/^Installed, version /)).toHaveCount(2);
   } else {
     await page.getByRole("link", { name: /^Install\s*Riwaq Drive$/ }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Riwaq Drive" })).toBeVisible();
@@ -194,8 +203,26 @@ test("a new server is set up through the wizard, and its administrator signs in 
     await confirm.getByRole("button", { name: "Install", exact: true }).click();
     await expect(page).toHaveURL(/\/admin\/monitoring\/agent\/operations\//);
     // Admin and the web server restart near the end: the page keeps what it showed and catches up.
-    await expect(page.getByText("Riwaq Drive is installed")).toBeVisible({ timeout: 10 * 60_000 });
-    await expect(page.getByText("Failed", { exact: true })).toHaveCount(0);
+    await finished(page, "Riwaq Drive is installed");
+  }
+
+  // Riwaq Meet, with the media server, the recorder and live captions: asked for in one form, installed in one operation.
+  if (!withDrive) {
+    await page.goto("https://riwaq.localhost/admin/apps/center");
+    // Live captions wait for it.
+    await expect(page.getByRole("listitem", { name: "Live captions" })).toContainText(/Needs \W*Riwaq Meet/);
+    await page.getByRole("link", { name: /^Install\W*Riwaq Meet/ }).click();
+    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await page.getByLabel("Public address for media").fill(env("RIWAQ_MEDIA_IP"));
+    await expect(page.getByRole("switch", { name: "Recording" })).toBeChecked();
+    await page.getByRole("switch", { name: "Live captions" }).click();
+    await page.screenshot({ path: "../../test-results/install/meet-setup.png", fullPage: true });
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    const confirm = page.getByRole("dialog");
+    await expect(confirm).toContainText("https://riwaq.localhost/meet/");
+    await confirm.getByRole("button", { name: "Install", exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/monitoring\/agent\/operations\//);
+    await finished(page, "Riwaq Meet is installed");
   }
 
   // Nobody has it yet; the administrator gives it to themselves.
@@ -203,8 +230,10 @@ test("a new server is set up through the wizard, and its administrator signs in 
     const res = await fetch(`/admin/api/v1/people?search=${encodeURIComponent(email)}`, { headers: { "X-Riwaq-Request": "1" } });
     return ((await res.json()) as { items: { id: string; email: string }[] }).items.find((p) => p.email === email)!.id;
   }, admin.email);
-  const given = await page.evaluate(async (id) => (await fetch(`/admin/api/v1/apps/drive/people/${id}`, { method: "PUT", headers: { "X-Riwaq-Request": "1", "Content-Type": "application/json" }, body: JSON.stringify({ allow: true, until: null }) })).status, owner);
-  expect(given).toBe(200);
+  for (const app of ["drive", "meet"]) {
+    const given = await page.evaluate(async ([app, id]) => (await fetch(`/admin/api/v1/apps/${app}/people/${id}`, { method: "PUT", headers: { "X-Riwaq-Request": "1", "Content-Type": "application/json" }, body: JSON.stringify({ allow: true, until: null }) })).status, [app, owner]);
+    expect(given).toBe(200);
+  }
   await expect(async () => {
     await page.goto("https://riwaq.localhost/drive/");
     await expect(page.getByRole("heading", { level: 1, name: /^Hello, / })).toBeVisible({ timeout: 3_000 });
@@ -212,11 +241,18 @@ test("a new server is set up through the wizard, and its administrator signs in 
   // Its storage answers: an empty Drive says how much it holds, measured.
   await page.goto("https://riwaq.localhost/drive/storage");
   await expect(page.getByRole("heading", { level: 1, name: "Storage" })).toBeVisible();
-  // Portal lists it.
+  await expect(async () => {
+    await page.goto("https://riwaq.localhost/meet/");
+    await expect(page.getByRole("heading", { level: 1, name: /^Good / })).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 90_000, intervals: [2_000, 5_000] });
+  // Portal lists them.
   await page.goto("https://riwaq.localhost/");
   // Portal names its apps by their short name.
   const tile = page.getByRole("link", { name: /^Drive\b/ });
   await expect(tile).toBeVisible({ timeout: 30_000 });
   await expect(tile).toHaveAttribute("href", "/open/drive");
+  await expect(page.getByRole("link", { name: /^Meet\b/ })).toHaveAttribute("href", "/open/meet");
   expect(errors).toEqual([]);
+  // meet.spec.ts goes on as this administrator.
+  await page.context().storageState({ path: env("RIWAQ_SESSION") });
 });

@@ -62,6 +62,26 @@ func (d *daemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// A service that stops again after every start used to be shown as starting for as long as it did.
+func TestACrashLoopIsNotStarting(t *testing.T) {
+	for name, x := range map[string]struct {
+		status, health string
+		restarts       int
+		want           string
+	}{
+		"its first start":              {"running", "starting", 0, "starting"},
+		"started again once":           {"restarting", "starting", 1, "starting"},
+		"between two of many tries":    {"restarting", "unhealthy", 9, "unhealthy"},
+		"in one of many tries":         {"running", "starting", 9, "unhealthy"},
+		"without a check, many tries":  {"restarting", "", 9, "unhealthy"},
+		"well after trouble long gone": {"running", "healthy", 9, "running"},
+	} {
+		if got := stateOf(x.status, x.health, x.restarts); got != x.want {
+			t.Errorf("%s: %s, not %s", name, got, x.want)
+		}
+	}
+}
+
 func TestRestartWith(t *testing.T) {
 	for label, want := range map[string][]string{
 		"": nil, "postgres:service_healthy:false": nil, "postgres:service_healthy:true": {"postgres"},

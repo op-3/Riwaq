@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,6 +28,7 @@ type UpdateDocker interface {
 	Pull(ctx context.Context, ref string, progress func(string)) error
 	Load(ctx context.Context, tar io.Reader, progress func(string)) error
 	Tag(ctx context.Context, id, local string) error
+	RemoveVolume(ctx context.Context, name string) error
 	Version(ctx context.Context) (string, error)
 	Helper(ctx context.Context, image string, cmd, env, binds []string) error
 }
@@ -122,11 +124,14 @@ func (u Updates) installedApps() []string {
 }
 
 // wanted are the components this installation runs: the core and the products installed.
+// InstalledApps are the products of the installation in dir, and their optional parts.
+func InstalledApps(dir string) []string { return (Updates{Dir: dir}).installedApps() }
+
 func (u Updates) wanted(m *release.Manifest) []string {
 	out := []string{"admin", "agent", "keycloak", "portal"}
 	for _, app := range m.Catalog {
 		if slices.Contains(u.installedApps(), app.ID) {
-			for _, c := range app.Images() {
+			for _, c := range m.AppImages(app) {
 				if !slices.Contains(out, c) {
 					out = append(out, c)
 				}
@@ -140,7 +145,7 @@ func (u Updates) wanted(m *release.Manifest) []string {
 // registry when it is not there yet, and gives it the Agent's local name.
 func (u Updates) fetch(ctx context.Context, r *Run, m *release.Manifest, components []string) error {
 	for _, c := range components {
-		comp, ok := m.Components[c]
+		comp, ok := m.Image(c)
 		if !ok {
 			return &Refused{"bad_release", fmt.Sprintf("The release has no %s.", c)}
 		}
@@ -659,6 +664,17 @@ func (u Updates) importPackage(ctx context.Context, r *Run) error {
 		id, ok := u.held(ctx, comp)
 		if !ok {
 			return &Refused{"digest_mismatch", fmt.Sprintf("The package does not hold the image of %s the manifest names.", c)}
+		}
+		if err := u.Docker.Tag(ctx, id, local(c, m.Version)); err != nil {
+			return err
+		}
+	}
+	// The images of optional parts come in packages of their own; those that are there get their names too.
+	for _, c := range slices.Sorted(maps.Keys(m.Optional())) {
+		id, ok := u.held(ctx, m.Optional()[c].Component)
+		if !ok {
+			r.Log("info", "The image of %s is not on this server. It is needed only to install %s.", c, m.Optional()[c].App)
+			continue
 		}
 		if err := u.Docker.Tag(ctx, id, local(c, m.Version)); err != nil {
 			return err

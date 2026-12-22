@@ -124,6 +124,18 @@ func ParseAddresses(s string) (map[string]string, error) {
 	return out, nil
 }
 
+// NotInstalled are the products such a list names without an address: this layout knows them, and they are not (or no
+// longer) installed.
+func NotInstalled(s string) []string {
+	var out []string
+	for item := range strings.SplitSeq(s, ",") {
+		if id, a, ok := strings.Cut(strings.TrimSpace(item), "="); ok && a == "" && appID.MatchString(id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 func New(pool *pgxpool.Pool) *Service { return &Service{pool: pool, q: db.New(pool)} }
 
 func whole(a *authz.Actor, action authz.Action) error {

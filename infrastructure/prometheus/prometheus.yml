@@ -19,6 +19,8 @@ scrape_configs:
         labels: { app: portal }
       - targets: ["drive:9100"]
         labels: { app: drive }
+      - targets: ["meet:9100"]
+        labels: { app: meet }
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]

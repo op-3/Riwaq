@@ -99,6 +99,9 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 
 const dependsLabel = "com.docker.compose.depends_on"
 
+// crashLoop is how many times Docker has started a service again by itself before "starting" is no longer believed.
+const crashLoop = 3
+
 // restartWith reads Compose's record of depends_on: "postgres:service_healthy:true,valkey:service_started:false",
 // the last field saying whether the service is restarted with that dependency.
 func restartWith(label string) []string {
@@ -109,6 +112,23 @@ func restartWith(label string) []string {
 		}
 	}
 	return out
+}
+
+// stateOf is a service's state in Riwaq's words, from Docker's status, its health check and how often Docker started it
+// again by itself. A service that stops after each start is not on its way up, however fresh the present try is.
+func stateOf(status, health string, restarts int) string {
+	switch {
+	case status != "running" && status != "restarting":
+		return "stopped"
+	case status == "restarting" || health == "starting":
+		if restarts >= crashLoop {
+			return "unhealthy"
+		}
+		return "starting"
+	case health == "unhealthy":
+		return "unhealthy"
+	}
+	return "running"
 }
 
 // Services lists this installation's containers, by service name.
@@ -145,18 +165,10 @@ func (c *Client) Services(ctx context.Context) ([]Service, error) {
 		if d.State.Health != nil {
 			s.Health = d.State.Health.Status
 		}
-		switch {
-		case d.State.Status != "running" && d.State.Status != "restarting":
-			s.State = "stopped"
+		if s.State = stateOf(d.State.Status, s.Health, d.RestartCount); s.State == "stopped" {
 			s.Since, _ = time.Parse(time.RFC3339Nano, d.State.FinishedAt)
 			code := d.State.ExitCode
 			s.ExitCode = &code
-		case d.State.Status == "restarting" || s.Health == "starting":
-			s.State = "starting"
-		case s.Health == "unhealthy":
-			s.State = "unhealthy"
-		default:
-			s.State = "running"
 		}
 		if s.Since.IsZero() || s.State != "stopped" {
 			s.Since, _ = time.Parse(time.RFC3339Nano, d.State.StartedAt)
@@ -188,6 +200,15 @@ func (c *Client) Stop(ctx context.Context, name string, grace time.Duration) err
 		return err
 	}
 	return c.do(ctx, http.MethodPost, "/containers/"+s.container+"/stop", url.Values{"t": {strconv.Itoa(int(grace.Seconds()))}}, nil)
+}
+
+// Remove deletes a stopped service's container. Its volumes stay.
+func (c *Client) Remove(ctx context.Context, name string) error {
+	s, err := c.Service(ctx, name)
+	if err != nil {
+		return err
+	}
+	return c.do(ctx, http.MethodDelete, "/containers/"+s.container, nil, nil)
 }
 
 func (c *Client) Start(ctx context.Context, name string) error {

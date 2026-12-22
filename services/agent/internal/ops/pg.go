@@ -208,6 +208,17 @@ func (p Postgres) Roles(ctx context.Context, passwords map[string]string) error 
 	return err
 }
 
+// Drop deletes a product's database and its roles, for good.
+func (p Postgres) Drop(ctx context.Context, db, owner, app string) error {
+	for _, n := range []string{db, owner, app} {
+		if !databaseName.MatchString(n) {
+			return fmt.Errorf("refused name %q", n)
+		}
+	}
+	_, err := p.psql(ctx, "postgres", fmt.Sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE);\nDROP ROLE IF EXISTS %s;\nDROP ROLE IF EXISTS %s;\n", db, app, owner))
+	return err
+}
+
 // Database makes sure a product's database exists, owned by its owner role, closed to everyone else and open for
 // connections to its app role. The names are fixed by the Agent and checked again here.
 func (p Postgres) Database(ctx context.Context, db, owner, app string) error {

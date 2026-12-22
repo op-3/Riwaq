@@ -4,20 +4,21 @@ import { Link, useLocation, useNavigate, useRevalidator } from "react-router";
 import { ApiError } from "@riwaq/api-client";
 import { useI18n } from "@riwaq/i18n";
 import { Alert, Button, Icon, cx } from "@riwaq/ui";
-import { STEPS, type SetupState } from "../lib/setup";
+import { stepsFor, type SetupState } from "../lib/setup";
 
 /** The dark frame with the steps of setup on one side. */
 export function SetupFrame({ state, children }: { state: SetupState; children: ReactNode }) {
   const { t } = useI18n();
   const { pathname } = useLocation();
-  const here = STEPS.findIndex((s) => s.path === pathname);
+  const steps = stepsFor(state);
+  const here = steps.findIndex((s) => s.path === pathname);
   const installing = state.phase !== "collecting";
   return (
     <div className="flex min-h-dvh flex-col bg-ink md:flex-row">
       <nav aria-label={t("setup.steps")} className="flex shrink-0 flex-col px-16 pt-24 pb-16 text-on-dark md:sticky md:top-0 md:h-dvh md:w-280 md:px-26 md:pt-36">
         <div className="mb-24 flex items-center gap-12 px-4"><img src={mark} alt="" width={30} height={30} /><span className="text-section">{t("setup.title")}</span></div>
         <ol className="flex gap-4 overflow-x-auto md:flex-col md:overflow-visible">
-          {STEPS.map((s, i) => {
+          {steps.map((s, i) => {
             const done = installing || (here >= 0 && i < here);
             const current = i === here;
             const reachable = !installing; // every answer can be revisited until the install starts

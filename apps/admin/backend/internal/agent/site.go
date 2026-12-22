@@ -14,7 +14,7 @@ import (
 
 // Domain is one address of the installation and what it serves.
 type Domain struct {
-	Part string `json:"part"` // admin, sso, portal or drive
+	Part string `json:"part"` // admin, sso, portal, drive or meet
 	URL  string `json:"url"`
 }
 
@@ -41,7 +41,7 @@ func (s *Admin) Domains(ctx context.Context, a *authz.Actor) (Domains, error) {
 	if u, err := url.Parse(s.AdminURL); err == nil && u.Path != "" && u.Path != "/" {
 		d.Layout = "single-domain" // Admin under a path of the one address
 	}
-	for _, p := range []Domain{{"portal", s.PortalURL}, {"admin", s.AdminURL}, {"sso", s.SSOURL}, {"drive", s.DriveURL}} {
+	for _, p := range []Domain{{"portal", s.PortalURL}, {"admin", s.AdminURL}, {"sso", s.SSOURL}, {"drive", s.DriveURL}, {"meet", s.MeetURL}} {
 		if p.URL != "" {
 			d.Domains = append(d.Domains, p)
 		}
@@ -58,6 +58,7 @@ type SiteInput struct {
 	SSOHost    string    `json:"ssoHost"`
 	PortalHost string    `json:"portalHost"`
 	DriveHost  string    `json:"driveHost"`
+	MeetHost   string    `json:"meetHost"`
 	Email      string    `json:"email"`
 	Key        uuid.UUID `json:"key"`
 }
@@ -95,7 +96,8 @@ func (s *Admin) ChangeSite(ctx context.Context, a *authz.Actor, in SiteInput) (O
 	set("ssoHost", in.SSOHost)
 	set("portalHost", in.PortalHost)
 	set("driveHost", in.DriveHost)
+	set("meetHost", in.MeetHost)
 	op, err := s.c.Start(ctx, "site.change", p, in.Key, by(a))
 	return op, s.recordAs(ctx, a, "site.change", "settings", "addresses", op, err, map[string]any{"layout": in.Layout, "site": in.Site,
-		"adminHost": in.AdminHost, "ssoHost": in.SSOHost, "portalHost": in.PortalHost, "driveHost": in.DriveHost})
+		"adminHost": in.AdminHost, "ssoHost": in.SSOHost, "portalHost": in.PortalHost, "driveHost": in.DriveHost, "meetHost": in.MeetHost})
 }

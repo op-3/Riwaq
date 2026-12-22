@@ -309,10 +309,13 @@ func missing(a Answers, sec secrets) []string {
 	if a.Security == nil {
 		out = append(out, "security")
 	}
+	if a.Apps != nil && a.Apps.Meet && a.Meetings == nil {
+		out = append(out, "meetings")
+	}
 	return out
 }
 
-var part = regexp.MustCompile(`^(lang|organization|administrator|address|email|security|authorities|apps)$`)
+var part = regexp.MustCompile(`^(lang|organization|administrator|address|email|security|authorities|apps|meetings)$`)
 
 func (s *Server) answer(w http.ResponseWriter, r *http.Request) error {
 	name := chi.URLParam(r, "part")
@@ -393,7 +396,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) error {
 					bad["certificate"] = "needed"
 				}
 			}
-			// A layout changed after the apps were chosen asks for Drive's address again where it now needs one.
+			// A layout changed after the apps were chosen asks for the addresses again where they are now needed.
 			if a.Apps != nil {
 				_ = a.Apps.check(a.Address)
 			}
@@ -403,12 +406,27 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) error {
 				return err
 			}
 			bad, a.Apps = in.check(a.Address), &in
-			// Drive's own domain must be covered by the certificate uploaded for the others.
-			if len(bad) == 0 && a.Address != nil && a.Address.TLS == "own" && in.DriveHost != "" {
-				if c := s.uploaded(a.CertHosts()); c == nil || c.Problem != "" {
-					bad["driveHost"] = "not_covered"
+			// A product's own domain must be covered by the certificate uploaded for the others.
+			if len(bad) == 0 && a.Address != nil && a.Address.TLS == "own" {
+				for field, host := range map[string]string{"driveHost": in.DriveHost, "meetHost": in.MeetHost} {
+					if host == "" {
+						continue
+					}
+					if c := s.uploaded(append(a.Address.Hosts(), host)); c == nil || c.Problem != "" {
+						bad[field] = "not_covered"
+					}
 				}
 			}
+			// Recording keeps its films in Drive.
+			if a.Meetings != nil && !in.Drive {
+				a.Meetings.Recording = false
+			}
+		case "meetings":
+			var in Meetings
+			if err := strict(&in); err != nil {
+				return err
+			}
+			bad, a.Meetings = in.check(a.Apps), &in
 		case "email":
 			var in Email
 			if err := strict(&in); err != nil {

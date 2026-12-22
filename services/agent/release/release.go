@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -68,6 +69,10 @@ func (c Component) IDs() []string {
 	return ids
 }
 
+func (c Component) valid(name string) bool {
+	return idForm.MatchString(name) && versionForm.MatchString(c.Version) && imageForm.MatchString(c.Image) && digestForm.MatchString(c.ID) && c.Size >= 0
+}
+
 type Migrations struct {
 	Database string `json:"database"`
 	Latest   int64  `json:"latest"`
@@ -103,8 +108,72 @@ type App struct {
 	Database  string            `json:"database,omitempty"`
 }
 
-// Images are every image the app runs: its own and the extra ones.
+// Images are the components the app runs: its own and the extra ones. See Manifest.AppImages for all its images.
 func (a App) Images() []string { return append([]string{a.Component}, a.Extra...) }
+
+// Optional is an image that only some installations have: the media server of Meet, for one. A release names these in
+// its compose.yaml, which the signature covers like everything else, and not among its components: every component is
+// in the offline package and is loaded when the package is imported, wanted or not. Agents of 0.1 refuse a manifest
+// with a field they don't know, and read past this.
+type Optional struct {
+	Component
+	App string `json:"app"` // the entry of the catalog that runs it
+}
+
+// OptionalLine is the line of compose.yaml that holds them, as JSON.
+const OptionalLine = "x-riwaq-optional: "
+
+// Optional are the release's optional images by name.
+func (m *Manifest) Optional() map[string]Optional { return m.optional }
+
+// Describe reads the optional images of a manifest that was checked when it was written and is only shown.
+func (m *Manifest) Describe() error { return m.readOptional() }
+
+func (m *Manifest) readOptional() error {
+	for line := range strings.Lines(m.Files["compose.yaml"]) {
+		text, ok := strings.CutPrefix(line, OptionalLine)
+		if !ok {
+			continue
+		}
+		if m.optional != nil {
+			return &Invalid{"the optional images are named twice"}
+		}
+		d := json.NewDecoder(strings.NewReader(text))
+		d.DisallowUnknownFields()
+		if err := d.Decode(&m.optional); err != nil {
+			return &Invalid{"optional images: " + err.Error()}
+		}
+	}
+	for name, o := range m.optional {
+		if _, taken := m.Components[name]; taken || !o.Component.valid(name) || o.Migrations != nil {
+			return &Invalid{fmt.Sprintf("optional image %q", name)}
+		}
+		if !slices.ContainsFunc(m.Catalog, func(a App) bool { return a.ID == o.App }) {
+			return &Invalid{fmt.Sprintf("optional image %q is of no app", name)}
+		}
+	}
+	return nil
+}
+
+// AppImages are the names of every image an app runs.
+func (m *Manifest) AppImages(a App) []string {
+	out := a.Images()
+	for _, name := range slices.Sorted(maps.Keys(m.optional)) {
+		if m.optional[name].App == a.ID {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// Image is a component or an optional image by its name.
+func (m *Manifest) Image(name string) (Component, bool) {
+	if c, ok := m.Components[name]; ok {
+		return c, true
+	}
+	o, ok := m.optional[name]
+	return o.Component, ok
+}
 
 type Manifest struct {
 	Schema       int                  `json:"schema"`
@@ -123,6 +192,8 @@ type Manifest struct {
 	Recovery     string            `json:"recovery"` // how a failed update is recovered, in plain words
 	Catalog      []App             `json:"catalog"`
 	Files        map[string]string `json:"files"` // compose.yaml, caddy/*.caddy, postgres/init.sh, prometheus/prometheus.yml: their full text
+
+	optional map[string]Optional
 }
 
 // Signature is the detached signature file next to a manifest.
@@ -258,7 +329,10 @@ func parse(b []byte) (*Manifest, error) {
 	if d.More() {
 		return nil, &Invalid{"trailing data"}
 	}
-	return &m, m.check()
+	if err := m.check(); err != nil {
+		return nil, err
+	}
+	return &m, m.readOptional()
 }
 
 func (m *Manifest) check() error {
@@ -289,7 +363,7 @@ func (m *Manifest) check() error {
 		}
 	}
 	for name, c := range m.Components {
-		if !idForm.MatchString(name) || !versionForm.MatchString(c.Version) || !imageForm.MatchString(c.Image) || !digestForm.MatchString(c.ID) || c.Size < 0 {
+		if !c.valid(name) {
 			return bad("component %q", name)
 		}
 		if c.Migrations != nil && (!idForm.MatchString(strings.ReplaceAll(c.Migrations.Database, "_", "-")) || c.Migrations.Latest < 1) {

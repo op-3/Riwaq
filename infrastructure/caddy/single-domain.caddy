@@ -1,6 +1,7 @@
-# One address for everything: Portal at the root, Admin under /admin/, sign-in under /sso/, Drive under /drive/.
+# One address for everything: Portal at the root, Admin under /admin/, sign-in under /sso/, Drive under /drive/,
+# Meet under /meet/.
 #   RIWAQ_SITE  the address people type, for example workspace.example.om
-#   RIWAQ_APPS  the products installed from the Application Center, for example "drive"
+#   RIWAQ_APPS  the products installed from the Application Center, for example "drive,meet,meet-media"
 # The products share one browser origin here. Paths are not a security boundary between them: the layout with a
 # domain per product separates them.
 # RIWAQ_DEFAULT_SNI  the certificate for a visitor that names no server, as browsers do for an IP address:
@@ -33,6 +34,25 @@ import common.caddy
 		redir /drive /drive/ 308
 		uri strip_prefix /drive
 		reverse_proxy drive:8080
+	}
+	# Meet, once it is installed. People enter a meeting on the media server beside it through /meet/media/rtc; the
+	# rest of the media server (its interface for programs, its figures) is not routed.
+	@meetmedia {
+		expression `",{$RIWAQ_APPS},".contains(",meet-media,")`
+		path /meet/media/rtc /meet/media/rtc/*
+	}
+	handle @meetmedia {
+		uri strip_prefix /meet/media
+		reverse_proxy livekit:7880
+	}
+	@meet {
+		expression `",{$RIWAQ_APPS},".contains(",meet,")`
+		path /meet /meet/*
+	}
+	handle @meet {
+		redir /meet /meet/ 308
+		uri strip_prefix /meet
+		reverse_proxy meet:8080
 	}
 	# Portal is the front door, and answers every other address (its pages show their own "not found").
 	handle {

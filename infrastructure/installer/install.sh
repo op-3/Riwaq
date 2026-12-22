@@ -191,6 +191,14 @@ if [ -f "$BUNDLE/images.tar" ]; then
   say "Loading the images of Riwaq $VERSION"
   docker load -q -i "$BUNDLE/images.tar" >>"$LOG" || fail "the bundle's images can't be loaded."
 fi
+# Offline packages of this version put beside the installer bring the images of optional parts, for a server without
+# internet. Each image is checked against the signed manifest before it is used, like every other.
+for p in "$BUNDLE"/*.riwaq-offline.tar; do
+  [ -f "$p" ] || continue
+  tar -xOf "$p" riwaq-release.json | cmp -s - "$MANIFEST" || fail "$(basename "$p") belongs to another version of Riwaq."
+  say "Loading the images of $(basename "$p")"
+  tar -xOf "$p" images.tar | docker load -q >>"$LOG" || fail "the images of $(basename "$p") can't be loaded."
+done
 image() { # image NAME REF ID: Docker holds the image with exactly this content, under the Agent's local name
   local name="$1" ref="$2" want="$3" got
   [[ "$ref" =~ @sha256:[0-9a-f]{64}$ ]] && [[ "$want" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "the release does not name the $name image by digest and ID."

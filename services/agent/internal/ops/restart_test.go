@@ -60,6 +60,14 @@ func (f *fakeDocker) Stop(_ context.Context, name string, _ time.Duration) error
 	return nil
 }
 
+func (f *fakeDocker) Remove(_ context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "remove "+name)
+	delete(f.state, name)
+	return nil
+}
+
 func (f *fakeDocker) Start(_ context.Context, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

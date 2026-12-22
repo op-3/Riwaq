@@ -19,7 +19,7 @@ export type Requirements = {
 };
 export type SetupState = {
   phase: "collecting" | "installing" | "failed" | "done"; version: string;
-  answers: { lang: "" | "en" | "ar"; organization?: Organization; administrator?: Administrator; address?: Address; email?: Email; security?: { level: "standard" | "government" }; apps?: { drive: boolean; driveHost?: string } };
+  answers: { lang: "" | "en" | "ar"; organization?: Organization; administrator?: Administrator; address?: Address; email?: Email; security?: { level: "standard" | "government" }; apps?: { drive: boolean; driveHost?: string; meet?: boolean; meetHost?: string }; meetings?: { mediaAddress: string; media: boolean; recording: boolean; captions: boolean } };
   hasPassword: boolean; hasMailPassword: boolean; certificate: { problem: "" | "pair" | "expired" | "names" } | null;
   requirements: Requirements; progress: Progress; adminUrl?: string; missing: string[];
   /** The organization's own certificate authorities given to setup, with their PEM to send the whole set back. */
@@ -36,8 +36,12 @@ export const STEPS = [
   { key: "email", path: "/setup/email" },
   { key: "security", path: "/setup/security" },
   { key: "apps", path: "/setup/apps" },
+  { key: "meetings", path: "/setup/meetings" },
   { key: "review", path: "/setup/review" },
 ] as const;
+
+/** The steps to go through: Meetings only with Riwaq Meet. */
+export const stepsFor = (s: Pick<SetupState, "answers">) => STEPS.filter((x) => x.key !== "meetings" || s.answers.apps?.meet);
 
 export const next = (key: string) => STEPS[STEPS.findIndex((s) => s.key === key) + 1]?.path ?? "/setup/review";
 export const previous = (key: string) => STEPS[Math.max(0, STEPS.findIndex((s) => s.key === key) - 1)]?.path ?? "/setup";
