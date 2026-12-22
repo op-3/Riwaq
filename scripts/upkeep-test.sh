@@ -2,7 +2,7 @@
 # Backup, restore and updates on a real installation, on a disposable server:
 #   scripts/upkeep-test.sh
 # 1. scripts/install-test.sh installs and sets up Riwaq 0.9.1 in the container riwaq-install-test (KEEP=1), with
-#    Riwaq Drive chosen in setup, so that updates and backups carry Drive too.
+#    Riwaq Drive and Riwaq Meet chosen in setup, so that updates and backups carry them too.
 # 2. Release 0.9.2 is built and pushed to a registry inside that server, and staged as Admin stages a release it
 #    found on GitHub. Release 0.9.3 has an Admin that never becomes healthy and comes as an offline package;
 #    a copy of it whose manifest was changed after signing must be refused.
@@ -57,12 +57,13 @@ on '
   docker tag "$(sed -n "s/^RIWAQ_PORTAL_IMAGE=//p" /opt/riwaq/config/riwaq.env)" 127.0.0.1:5000/riwaq/portal:'$to'
   docker tag "$(sed -n "s/^RIWAQ_DRIVE_IMAGE=//p" /opt/riwaq/config/riwaq.env)" 127.0.0.1:5000/riwaq/drive:'$to'
   docker tag "$(sed -n "s/^RIWAQ_DRIVE_PREVIEW_IMAGE=//p" /opt/riwaq/config/riwaq.env)" 127.0.0.1:5000/riwaq/drive-preview:'$to'
-  for c in admin agent keycloak portal drive drive-preview; do docker push -q 127.0.0.1:5000/riwaq/$c:'$to' >/dev/null; done
+  docker tag "$(sed -n "s/^RIWAQ_MEET_IMAGE=//p" /opt/riwaq/config/riwaq.env)" 127.0.0.1:5000/riwaq/meet:'$to'
+  for c in admin agent keycloak portal drive drive-preview meet; do docker push -q 127.0.0.1:5000/riwaq/$c:'$to' >/dev/null; done
 '
 images_json() { # the components of a release as the server's Docker sees them after a pull
   on '
     sep=""; printf "{"
-    for c in admin agent keycloak portal drive drive-preview; do
+    for c in admin agent keycloak portal drive drive-preview meet; do
       ref=$(docker image inspect --format "{{range .RepoDigests}}{{println .}}{{end}}" 127.0.0.1:5000/riwaq/$c:'"$1"' | grep "^127.0.0.1:5000/riwaq/$c@" | head -1)
       docker rmi -f 127.0.0.1:5000/riwaq/$c:'"$1"' >/dev/null
       docker pull -q "$ref" >/dev/null
@@ -78,7 +79,7 @@ cat "$up/images-b.json"; echo
 # The Agent must pull what is not the installed version's: Admin and the Agent of 0.9.2.
 on 'for c in admin agent; do docker rmi -f $(docker image inspect --format "{{.Id}}" "$(grep -o "\"image\":\"[^\"]*$c@[^\"]*\"" /bundle/upkeep/images-b.json | cut -d\" -f4)") >/dev/null 2>&1 || true; done' || true
 definition $to "$up/def-b.json"
-tool build -def "../../$up/def-b.json" -images "../../$up/images-b.json" -files ../.. -commit "$commit" -out "../../$up/$to.json"
+tool build -def "../../$up/def-b.json" -images "../../$up/images-b.json" -optional "../../$work/optional.json" -files ../.. -commit "$commit" -out "../../$up/$to.json"
 tool sign -id install-test -key "../../$keys/private" -out "../../$up/$to.json.sig" "../../$up/$to.json"
 # Staged as Admin does with a release it verified: run/upload/release/<version>.json and .sig.
 on "install -d -m 0770 /opt/riwaq/run/upload/release && cp /bundle/upkeep/$to.json /bundle/upkeep/$to.json.sig /opt/riwaq/run/upload/release/"
@@ -92,19 +93,19 @@ on '
   docker load -q -i /bundle/upkeep/c-admin.tar >/dev/null
   docker tag riwaq-admin:upkeep-c 127.0.0.1:5000/riwaq/admin:'$bad'
 '
-# The Agent, Keycloak, Portal, Drive and its preview service of 0.9.3 are those of 0.9.2: only Admin changes.
+# The Agent, Keycloak, Portal, Drive, its preview service and Meet of 0.9.3 are those of 0.9.2: only Admin changes.
 on '
   set -e
-  for c in agent keycloak portal drive drive-preview; do
+  for c in agent keycloak portal drive drive-preview meet; do
     ref=$(grep -o "\"image\":\"[^\"]*$c@[^\"]*\"" /bundle/upkeep/images-b.json | cut -d\" -f4)
     docker image inspect "$ref" >/dev/null 2>&1 || docker pull -q "$ref" >/dev/null
     docker tag "$ref" 127.0.0.1:5000/riwaq/$c:'$bad'
   done
-  for c in admin agent keycloak portal drive drive-preview; do docker push -q 127.0.0.1:5000/riwaq/$c:'$bad' >/dev/null; done
+  for c in admin agent keycloak portal drive drive-preview meet; do docker push -q 127.0.0.1:5000/riwaq/$c:'$bad' >/dev/null; done
 '
 images_json $bad >"$up/images-c.json"
 definition $bad "$up/def-c.json"
-tool build -def "../../$up/def-c.json" -images "../../$up/images-c.json" -files ../.. -commit "$commit" -out "../../$up/$bad.json"
+tool build -def "../../$up/def-c.json" -images "../../$up/images-c.json" -optional "../../$work/optional.json" -files ../.. -commit "$commit" -out "../../$up/$bad.json"
 tool sign -id install-test -key "../../$keys/private" -out "../../$up/$bad.json.sig" "../../$up/$bad.json"
 on '
   set -e
@@ -186,6 +187,8 @@ for i in $(seq 1 24); do
   sleep 5
 done
 [ "$told" = 1 ] || { echo "nobody was told of the undone update ($told)"; exit 1; }
+# Meet and its parts run after the update and the rollback, under the version that is installed.
+on 'cd /opt/riwaq && for s in meet meet-relay livekit egress; do [ "$(docker inspect -f "{{.State.Health.Status}} {{.Config.Image}}" riwaq-$s-1)" = "healthy riwaq/$s:'$to'" ] || { docker inspect -f "{{.State.Health.Status}} {{.Config.Image}}" riwaq-$s-1; exit 1; }; done' || { echo "Meet does not run as it should after the upkeep"; exit 1; }
 # Admin answers through the web server after all of it.
 on 'curl -sk -o /dev/null -w "%{http_code}" --resolve riwaq.localhost:443:127.0.0.1 https://riwaq.localhost/admin/' | grep -q 200 || { echo "Admin does not answer after the upkeep"; exit 1; }
 echo "upkeep test passed"
