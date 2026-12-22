@@ -6,6 +6,39 @@ All notable changes to Riwaq are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - unreleased
+
+### Added
+
+- **Riwaq Meet**, optional, from the Application Center or the setup wizard: instant and scheduled meetings, repeats
+  and calendar invitations; guests, a waiting room and a lobby test of camera, microphone and connection; screen
+  sharing, chat, reactions, hands, polls and breakout rooms; host and co-host controls enforced on the server.
+- Media that chooses its own way: directly between two people, through a participant's device or through the media
+  server, with a relay for networks that block direct connections. More media servers can be added, with groups,
+  limits, draining and maintenance, and meetings move when a server stops.
+- End-to-end encryption for a meeting, with a code people can compare.
+- Recording into the organizer's Riwaq Drive, under the organization's rules.
+- Live captions in Arabic and English on the organization's own server, with models an administrator chooses.
+- Meet in Admin: live meetings, reports, media servers and relays, policies, supervised viewing that people in the
+  meeting are told about, and an audit record of each.
+- Removing an installed app from the Application Center, keeping its data or deleting it, with a backup first.
+- Turning off Meet warns running meetings five minutes before they end.
+
+### Fixed
+
+- Restoring a backup made before an app was installed takes that app away again. Before, its services kept running
+  without their settings.
+- An app that does not start is reported with the name of the service that failed.
+- Monitoring shows a service that keeps crashing as not healthy. Before, it said "Starting" for as long as it did.
+- Arabic page titles were cut at their beginning on narrow screens, and the selected tab could be out of sight.
+- Four Admin pages kept a single column on wide screens.
+- Restarting a service whose name has a hyphen showed its internal name.
+
+### Changed
+
+- Offline packages are split only when they are larger than GitHub accepts. Meet's media
+  server and live captions have packages of their own; the recorder is pulled from its maker.
+
 ## [0.1.0] - 2026-12-20
 
 The first release of Riwaq. It has not been independently audited; the known limitations are listed in the
@@ -24,5 +57,6 @@ The first release of Riwaq. It has not been independently audited; the known lim
 - **Riwaq Agent and the installer**: installation from signed releases, updates with automatic rollback, offline
   packages, encrypted backups and restores, and changing the installation's address.
 
-[Unreleased]: https://github.com/op-3/Riwaq/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/op-3/Riwaq/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/op-3/Riwaq/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/op-3/Riwaq/releases/tag/v0.1.0

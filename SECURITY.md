@@ -18,16 +18,16 @@ We will acknowledge the report, keep you informed, and credit you in the advisor
 
 ## Supported versions
 
-Security fixes go into the latest release, currently 0.1.0, and into the `main` branch. Older releases are not
+Security fixes go into the latest release, currently 0.2.0, and into the `main` branch. Older releases are not
 patched: update to the latest one.
 
 ## Scope
 
-In scope: the code in this repository (Admin, the sign-in theme and configuration, Portal, Drive, Riwaq Agent and
+In scope: the code in this repository (Admin, the sign-in theme and configuration, Portal, Drive, Meet, Riwaq Agent and
 the installer) and the container images built from it.
 
 Out of scope: vulnerabilities in third-party software Riwaq runs (Keycloak, PostgreSQL, Valkey, RustFS, Caddy,
-ClamAV, Prometheus), which should be reported to those projects, unless Riwaq configures them insecurely.
+ClamAV, Prometheus, LiveKit, coturn, whisper.cpp, llama.cpp), which should be reported to those projects, unless Riwaq configures them insecurely.
 
 ## What Riwaq promises, and what it does not
 
@@ -41,4 +41,12 @@ ClamAV, Prometheus), which should be reported to those projects, unless Riwaq co
 - TLS certificate checks are never switched off, by any setting.
 - The audit log cannot be edited through Riwaq, and the application's database account cannot change its records.
 - Passwords, tokens, keys and file contents are never written to logs.
+- In Riwaq Meet, sound and picture are encrypted on the network. The media server, the recorder and the caption service
+  handle them in the clear on the organization's own server, except in a meeting with end-to-end encryption: there the
+  server carries only what it can't read. That protects against somebody who reads the server, not against one who
+  changes the pages it serves, and people should compare the meeting's security code.
+- People who are in a direct or device-hosted meeting can learn each other's network addresses. An administrator can
+  allow only the media server.
+- Nobody can watch a meeting unseen: a supervisor needs a role of its own, people in the meeting are told, and it is
+  recorded in the audit log.
 - Riwaq has not been audited by an independent party.

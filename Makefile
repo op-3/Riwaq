@@ -8,8 +8,8 @@ help: ## List the commands
 dev: ## Start PostgreSQL, Valkey, Keycloak, RustFS, Prometheus and the Admin, Portal and Drive backends (Ctrl+C stops the backends only)
 	bash scripts/dev.sh
 
-dev-web: ## Start the Admin, Portal and Drive frontends: localhost:5181/admin/, :5182/ and :5183/drive/
-	npm run dev -w @riwaq/admin-frontend & npm run dev -w @riwaq/portal-frontend & npm run dev -w @riwaq/drive-frontend & wait
+dev-web: ## Start the frontends: localhost:5181/admin/, :5182/, :5183/drive/ and :5184/meet/
+	npm run dev -w @riwaq/admin-frontend & npm run dev -w @riwaq/portal-frontend & npm run dev -w @riwaq/drive-frontend & npm run dev -w @riwaq/meet-frontend & wait
 
 dev-stop: ## Stop the development services. Data is kept
 	bash scripts/dev.sh stop

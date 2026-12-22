@@ -36,8 +36,21 @@ licence; their source is available from the projects named.
 | Prometheus 3.17 | Metrics history | Apache-2.0 |
 | ClamAV 1.5 (optional) | Malware scanning | GPL-2.0 |
 | LibreOffice (writer, calc and impress parts) | Converting office documents for previews | MPL-2.0 |
+| LiveKit Server 1.14.1 (optional) | Meet's media server | Apache-2.0 |
+| LiveKit Egress 1.15.0 (optional) | Recording meetings; its image contains Google Chrome and GStreamer | Apache-2.0; Chrome and GStreamer under their own terms |
+| coturn 4.19.2 (optional) | Meet's relay | BSD-3-Clause |
+| whisper.cpp and its Silero voice detection model (optional) | Live captions | MIT |
+| llama.cpp (optional) | Live captions | MIT |
 | Docker Compose | Run by Riwaq Agent | Apache-2.0 |
 | Debian and Alpine base images | Base of the images | Licences of their packages |
+
+The speech models for live captions are not in any image or package of Riwaq. An administrator chooses and installs
+them, and accepts their terms, in Admin:
+
+| Model | Licence |
+|---|---|
+| Whisper small (OpenAI) | MIT |
+| Audar ASR V1 Flash (AudarAI) | AudarAI Open License v1.0 |
 
 ## Libraries
 
@@ -56,6 +69,7 @@ MPL-2.0 and similar).
 | github.com/coreos/go-oidc/v3 | Apache-2.0 |
 | github.com/go-jose/go-jose/v4 | Apache-2.0 |
 | github.com/google/uuid | BSD-3-Clause |
+| github.com/coder/websocket | ISC |
 | github.com/valkey-io/valkey-go | Apache-2.0 |
 | github.com/prometheus/client_golang | Apache-2.0 |
 | go.opentelemetry.io/otel | Apache-2.0 |
@@ -70,6 +84,8 @@ MPL-2.0 and similar).
 | react, react-dom | MIT |
 | react-router, @react-router/node | MIT |
 | pdfjs-dist | Apache-2.0 |
+| livekit-client | Apache-2.0 |
+| @hpke/core | MIT |
 
 Used only to build and test: Vite, Tailwind CSS, TypeScript, Vitest, Testing Library, jsdom, ESLint and
 typescript-eslint (MIT or Apache-2.0), and Playwright (Apache-2.0).

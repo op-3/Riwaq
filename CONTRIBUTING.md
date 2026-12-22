@@ -14,21 +14,23 @@ apps/admin/backend       Riwaq Admin: Go (Chi, pgx, sqlc, Goose); migrations/, q
 apps/admin/frontend      Admin's pages: React Router (framework mode, SPA build), TypeScript, Tailwind CSS 4
 apps/portal/             Riwaq Portal: backend and frontend
 apps/drive/              Riwaq Drive: backend (and cmd/preview, the document converter) and frontend
+apps/meet/               Riwaq Meet: backend (and cmd/captions, the live caption service) and frontend
 services/agent           Riwaq Agent: installation, updates, backups (Go); release/ reads and checks manifests
 packages/go-common       Go shared by the products: sign-in sessions, the directory reader, HTTP helpers,
                          metrics and tracing, trust stores
 packages/ui              Interface components    packages/i18n           translation and formatting
 packages/design-tokens   Colours, type, spacing  packages/assets         icons, fonts, brand files
 packages/api-client      The browser's API client
-infrastructure/          compose/, caddy/, docker/ (one Dockerfile per image), installer/, keycloak/ (theme and
+infrastructure/          compose/, caddy/, docker/ (one Dockerfile per image), installer/, media-node/ (another
+                         media server for Meet), keycloak/ (theme and
                          common passwords), postgres/, prometheus/
-api/                     OpenAPI 3.1 files of Admin, Portal and Drive
-release/release.json     What maintainers write about a release
+api/                     OpenAPI 3.1 files of Admin, Portal, Drive and Meet
+release/                 What maintainers write about a release, and the pinned images only some servers run
 scripts/                 The development environment and the tests that need Docker
-tests/                   Browser tests (e2e/), the installation, routing and update tests
+tests/                   Browser tests (e2e/), media benchmarks (media/), the installation, routing and update tests
 ```
 
-`go.work` ties the five Go modules together; npm workspaces tie the TypeScript packages together.
+`go.work` ties the six Go modules together; npm workspaces tie the TypeScript packages together.
 
 ## Running Riwaq locally
 
@@ -37,13 +39,13 @@ on Windows).
 
 ```sh
 npm install
-make dev        # PostgreSQL, Valkey, Keycloak, RustFS and Prometheus in Docker, then the Admin, Portal and
-                # Drive backends. Secrets are generated into .dev/ (never committed)
-make dev-web    # in a second terminal: the three frontends
+make dev        # PostgreSQL, Valkey, Keycloak, RustFS and Prometheus in Docker, then the Admin, Portal,
+                # Drive and Meet backends. Secrets are generated into .dev/ (never committed)
+make dev-web    # in a second terminal: the four frontends
 ```
 
-Then open <http://localhost:5181/admin/> (Admin), <http://localhost:5182/> (Portal) and
-<http://localhost:5183/drive/> (Drive). The first start has no organization; create it once from a JSON file kept
+Then open <http://localhost:5181/admin/> (Admin), <http://localhost:5182/> (Portal),
+<http://localhost:5183/drive/> (Drive) and <http://localhost:5184/meet/> (Meet). The first start has no organization; create it once from a JSON file kept
 outside the repository:
 
 ```sh

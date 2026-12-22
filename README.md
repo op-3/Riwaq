@@ -35,7 +35,8 @@ stay on that server, and every screen works in Arabic and English from the same 
 | **Riwaq Admin** (لوحة الإدارة) | The organization's control panel: departments, people, groups and roles; sign-in policies, directories (LDAP and Active Directory) and identity providers; who may use each app; security alerts, an audit log that cannot be edited, monitoring and logs; updates and encrypted backups. |
 | **Riwaq SSO** | One sign-in for every app, built on Keycloak with Riwaq's own sign-in pages in both languages: two-step verification, password policies, directories and connected apps. |
 | **Riwaq Portal** | The page people start from. It shows each person the apps they may open, and nothing else. |
-| **Riwaq Drive** | Files for the organization: folders, resumable uploads, versions, previews of documents, images and PDFs, sharing with people and groups, links, Shared Drives, quotas, the organization's sharing rules, and optional malware scanning. |
+| **Riwaq Drive** (optional) | Files for the organization: folders, resumable uploads, versions, previews of documents, images and PDFs, sharing with people and groups, links, Shared Drives, quotas, the organization's sharing rules, and optional malware scanning. |
+| **Riwaq Meet** (optional) | Video meetings on the organization's own server: scheduling with invitations, guests with a waiting room, screen sharing, chat, hands, polls and breakout rooms, end-to-end encryption for small sensitive meetings, recording into Riwaq Drive, and live captions in Arabic and English that never leave the server. |
 
 Underneath them, **Riwaq Agent** and **the installer** install Riwaq from signed releases, apply updates with an
 automatic rollback, and take and restore backups. The Agent is the only part that can reach Docker.
@@ -86,7 +87,7 @@ root, download the bundle for its processor (`amd64` or `arm64`) from the
 [latest release](https://github.com/op-3/Riwaq/releases/latest), check it, unpack it and run the installer:
 
 ```sh
-v=0.1.0 arch=amd64
+v=0.2.0 arch=amd64
 curl -fLO https://github.com/op-3/Riwaq/releases/download/v$v/riwaq-$v-$arch.tar.gz
 curl -fLO https://github.com/op-3/Riwaq/releases/download/v$v/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
@@ -102,12 +103,28 @@ administrator, its domain and its certificate.
 **Updates.** Riwaq Admin checks this repository's releases for new versions and shows them under Updates, where
 an administrator installs them; a failed update is rolled back. An organization that wants no outside connection
 empties `RIWAQ_RELEASE_REPOSITORY` in `/opt/riwaq/config/riwaq.env` and installs offline packages instead, under
-Updates in Admin. An offline package is published in parts, because GitHub keeps files under 2 GB. Join them and
-check the result:
+Updates in Admin. GitHub keeps files under 2 GB, so a larger package is published in parts. Join them and check the
+result:
 
 ```sh
 cat riwaq-$v-$arch.riwaq-offline.tar.part* > riwaq-$v-$arch.riwaq-offline.tar
 sha256sum --ignore-missing -c SHA256SUMS
+```
+
+**Riwaq Meet** is installed from the Application Center in Admin, or chosen in the setup wizard. Recording and live
+captions are separate choices, and nothing of them is downloaded until they are chosen. On a server without internet
+access, add the offline packages of the parts you want (`riwaq-meet-…`, `riwaq-meet-captions-…`), or put them beside
+`install.sh` before you run it. Speech models for captions are not in any package: the server downloads the ones an
+administrator chooses, or an administrator uploads them.
+
+The recorder is LiveKit Egress, which contains Google Chrome, so Riwaq does not republish it. For a server without
+internet access, take its name from the installation, fetch it on a connected computer with the same kind of processor
+(or add `--platform linux/arm64`), and load it on the server. The Agent accepts only the image the release names.
+
+```sh
+grep -o 'livekit/egress@sha256:[0-9a-f]*' /opt/riwaq/compose.yaml | head -1     # on the server: the name
+docker pull <name> && docker tag <name> riwaq-recorder && docker save -o recorder.tar riwaq-recorder
+docker load -i recorder.tar                                                      # on the server
 ```
 
 **Server requirements**
@@ -120,36 +137,55 @@ sha256sum --ignore-missing -c SHA256SUMS
 | Disk | 20 GB free or more, plus room for files and backups |
 | Network | Ports 80 and 443, and a domain name for the organization |
 
+Riwaq Meet needs more, because media does not pass through the web server:
+
+| | |
+|---|---|
+| Ports | 7882/udp and 7881/tcp for the media server, 3478/udp and 3478/tcp for the relay |
+| Address | An IPv4 address of the server that everybody who joins can reach |
+| Processor | Two people talk directly to each other. Larger meetings go through the media server: Riwaq starts with a limit of 6 people per processor core, which an administrator adjusts to what the server shows it can carry |
+| Recording | 4 more cores and 4 GB of memory while a meeting is recorded, and Riwaq Drive |
+| Live captions | 2 to 4 more cores and up to 2 GB of memory for each language |
+
+When one media server is not enough, [another machine can carry meetings](infrastructure/media-node/README.md).
+
 To run Riwaq from source for development, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Known limitations
 
-- One organization on one server. There is no clustering or high availability.
+- One organization on one server. There is no clustering or high availability. Only the media of meetings can use more
+  servers; when one of them stops, its meetings move to another after an interruption of several seconds.
 - Riwaq has not been independently audited.
 - Not in this release: photos of people, general settings (system name, logo, help links, a maintenance window),
-  global search, removing an installed app, and switching between a public and an uploaded certificate after setup.
+  global search, and switching between a public and an uploaded certificate after setup.
 - Directories: only direct members of directory groups are taken, so nested Active Directory groups are not
   followed. Kerberos is not supported, and nothing is written back to the directory.
 - Identity providers: a person signs in through a provider only with an existing Riwaq account whose email address
   the provider reports.
 - Invitations and password resets need a mail server, which an administrator sets up in Admin.
-- Riwaq Drive is the only app in the Application Center. Other apps are not part of this release.
+- Riwaq Drive and Riwaq Meet are the apps in the Application Center. Other apps are not part of this release.
+- Riwaq Meet has been tested in desktop Chromium, and its basic calls in Firefox. Safari and phones have not been tested.
+- A meeting with end-to-end encryption can't be recorded, captioned or supervised.
+- Live captions make mistakes, more so with dialects, noise and people who talk at once. They are shown while people
+  speak and are not kept.
+- Networks that allow nothing but HTTPS on port 443 need [a relay on a second address](infrastructure/media-node/README.md).
 
 ## Built with
 
 | | |
 |---|---|
 | Server | Go (Chi, pgx, sqlc, Goose), PostgreSQL 18, Valkey, RustFS (S3-compatible storage), Keycloak, Caddy |
+| Meetings | WebRTC, LiveKit (media server and recorder), coturn, whisper.cpp and llama.cpp for live captions |
 | Browser | React Router (framework mode), TypeScript, Tailwind CSS 4 |
 | Operations | Docker Compose, Prometheus, OpenTelemetry, structured logs |
 | Delivery | GitHub Actions, GitHub Container Registry, signed release manifests, SBOMs |
 
 ```
-apps/admin, apps/portal, apps/drive   one Go service, one database and one web interface each
+apps/admin, portal, drive, meet       one Go service, one database and one web interface each
 services/agent                        Riwaq Agent
 packages/                             shared interface components, translations, design tokens, assets, Go libraries
 infrastructure/                       Compose, the installer, Caddy, Keycloak, PostgreSQL and Prometheus configuration
-api/                                  OpenAPI 3.1 descriptions of the Admin, Portal and Drive APIs
+api/                                  OpenAPI 3.1 descriptions of the Admin, Portal, Drive and Meet APIs
 tests/                                browser, installation, routing and update tests
 ```
 
