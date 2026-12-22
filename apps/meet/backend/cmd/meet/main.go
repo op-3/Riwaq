@@ -99,6 +99,11 @@ func serve(ctx context.Context, e *env.Reader) error {
 	// Drive's private listener. Without both, recording is not offered.
 	recDir, egressDir := e.String("RECORDINGS_DIR", ""), e.String("EGRESS_RECORDINGS_DIR", "/recordings")
 	driveURL, driveSecret := e.String("DRIVE_INTERNAL_URL", ""), ""
+	// The optional caption service: set when it is installed.
+	captionsURL, captionsSecret := e.String("CAPTIONS_URL", ""), ""
+	if captionsURL != "" {
+		captionsSecret = e.Required("CAPTIONS_SECRET")
+	}
 	if driveURL != "" {
 		driveSecret = e.Required("DRIVE_SECRET")
 	}
@@ -188,6 +193,10 @@ func serve(ctx context.Context, e *env.Reader) error {
 		rooms.Recordings = &meetings.Recordings{Service: svc, Place: place, Drive: &meetings.Drive{URL: driveURL, Secret: driveSecret},
 			Dir: recDir, EgressDir: egressDir, Log: slog.Default()}
 		go rooms.Recordings.Run(ctx)
+	}
+	if captionsURL != "" {
+		rooms.Captions = &meetings.Captions{URL: captionsURL, Secret: captionsSecret, Log: slog.Default()}
+		go rooms.Captions.Run(ctx)
 	}
 	load := func(ctx context.Context) error { return loadMedia(ctx, db.New(pool), box, b, place, relays) }
 	if err := load(ctx); err != nil {

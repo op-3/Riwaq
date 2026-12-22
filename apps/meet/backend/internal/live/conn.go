@@ -75,6 +75,9 @@ const (
 	helloWithin  = 10 * time.Second
 	pingEvery    = 15 * time.Second
 	writeTimeout = 10 * time.Second
+	// Speech for captions: 16 kHz 16-bit audio is 32,000 bytes a second; a page may send a little more, in bursts.
+	speechPerSecond = 40000
+	speechBurst     = 80000
 )
 
 // Serve upgrades the request to a WebSocket and connects it to the ticket's room until either side ends.
@@ -109,12 +112,24 @@ func Serve(w http.ResponseWriter, r *http.Request, t Ticket) error {
 	go func() {
 		defer stop()
 		tokens, last := float64(burst), time.Now()
+		speech, heard := float64(speechBurst), time.Now()
 		for {
-			_, b, err := c.Read(ctx)
+			typ, b, err := c.Read(ctx)
 			if err != nil {
 				return
 			}
 			now := time.Now()
+			if typ == websocket.MessageBinary { // speech for captions; the room drops it unless captions are on
+				speech = min(speechBurst, speech+now.Sub(heard).Seconds()*speechPerSecond)
+				heard = now
+				if speech < float64(len(b)) {
+					c.Close(websocket.StatusPolicyViolation, "too_much_speech")
+					return
+				}
+				speech -= float64(len(b))
+				t.Room.Speech(o.Peer.ID, b)
+				continue
+			}
 			tokens = min(burst, tokens+now.Sub(last).Seconds()*perSecond)
 			last = now
 			if tokens < 1 {

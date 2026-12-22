@@ -98,6 +98,8 @@ export type Door = {
   guests: boolean; people: number; present?: string[]; settings: Settings;
   /** Present when the meeting can be recorded: who may start it, and the organization's rules for the file. */
   recording?: { hosts: boolean; me: boolean; access: "meeting" | "organizer" | "organization"; months: number };
+  /** Live captions can be turned on in this meeting now. */
+  captions: boolean;
 };
 
 /** A recording as Meet lists it; the file itself is opened in Drive, which decides again. */

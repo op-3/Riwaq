@@ -57,6 +57,8 @@ type Door struct {
 	Settings Settings `json:"settings"`
 	// Recording, when this meeting can be recorded at all (the room decides again when someone asks).
 	Recording *DoorRecording `json:"recording,omitempty"`
+	// Captions: live captions can be turned on in this meeting now (the room decides again when someone asks).
+	Captions bool `json:"captions"`
 }
 
 // DoorRecording is what the room's pages need to offer recording: who may start it, and what the organization's
@@ -177,6 +179,8 @@ func (s *Service) Door(ctx context.Context, code string, v Visitor) (Door, error
 		d.Recording = &DoorRecording{Hosts: pol.Recorders != "groups", Me: pol.MayRecord(s.groups, a.who.User, false),
 			Access: pol.RecordingAccess, Months: pol.RecordingMonths}
 	}
+	d.Captions = settingsOf(m.Settings).Captions && pol.Captions && !m.E2ee && s.Rooms != nil && slices.ContainsFunc(policy.CleanLangs(pol.CaptionLangs), s.Rooms.Captions.Ready) &&
+		(pol.CaptionPeople != "members" || !a.who.Guest)
 	d.As = map[live.Role]string{live.RoleHost: "organizer", live.RoleCohost: "cohost", live.RoleMember: "member", live.RoleGuest: "guest"}[a.who.Role]
 	d.State = "open"
 	if a.wait {
@@ -314,6 +318,8 @@ type Rooms struct {
 	Log     *slog.Logger
 	// Recordings records meetings; nil or not Ready: recording is not offered.
 	Recordings *Recordings
+	// Captions is the optional caption service; nil when it is not installed.
+	Captions *Captions
 
 	mu sync.Mutex
 	m  map[uuid.UUID]*liveRoom
@@ -471,6 +477,12 @@ func (rs *Rooms) room(m db.Meeting, pol policy.Policy, media policy.Media) *live
 		cfg.Recorder = &recorder{rs: rs.Recordings, lr: lr, owner: m.OrganizerID}
 		groups := rs.Service.groups
 		cfg.MayRecord = func(who live.Identity) bool { return pol.MayRecord(groups, who.User, who.Runs()) }
+	}
+	if set.Captions && pol.Captions && !m.E2ee && rs.Captions != nil {
+		cfg.Captioner, cfg.CaptionLangs = rs.Captions, policy.CleanLangs(pol.CaptionLangs)
+		if pol.CaptionPeople == "members" {
+			cfg.MayCaption = func(who live.Identity) bool { return !who.Guest }
+		}
 	}
 	cfg.Closed = func() {
 		lr.do(func(ctx context.Context) { rs.Service.endSession(ctx, lr, nil, "empty") })

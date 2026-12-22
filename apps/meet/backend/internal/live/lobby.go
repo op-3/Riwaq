@@ -265,6 +265,7 @@ func (r *Room) End(by, why string) {
 	for _, id := range slices.Clone(r.order) {
 		p := r.peers[id]
 		delete(r.peers, id)
+		r.captionsGone(id)
 		select {
 		case p.kick <- why:
 		default:

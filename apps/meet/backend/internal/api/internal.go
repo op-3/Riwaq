@@ -61,6 +61,10 @@ func Internal(svc *meetings.Service, place *media.Placement, box *seal.Box, secr
 		r.Delete("/relays/{id}", httpx.Handler(in.deleteRelay))
 		r.Get("/live", httpx.Handler(in.live))
 		r.Post("/live/{id}/end", httpx.Handler(in.end))
+		r.Get("/captions", httpx.Handler(in.captions(http.MethodGet, func(*http.Request) string { return "/v1/status" })))
+		r.Put("/captions/settings", httpx.Handler(in.captions(http.MethodPut, func(*http.Request) string { return "/v1/settings" })))
+		r.Post("/captions/models/{id}", httpx.Handler(in.captions(http.MethodPost, modelPath)))
+		r.Delete("/captions/models/{id}", httpx.Handler(in.captions(http.MethodDelete, modelPath)))
 	})
 	return r
 }
@@ -70,6 +74,38 @@ type internal struct {
 	place  *media.Placement
 	box    *seal.Box
 	reload func(context.Context) error
+}
+
+func modelPath(r *http.Request) string { return "/v1/models/" + url.PathEscape(chi.URLParam(r, "id")) }
+
+// captions passes an administrator's request to the optional caption service, which checks the values.
+func (in *internal) captions(method string, path func(*http.Request) string) func(http.ResponseWriter, *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		var body any
+		if method == http.MethodPut {
+			var raw json.RawMessage
+			if err := httpx.Decode(w, r, &raw); err != nil {
+				return err
+			}
+			body = raw
+		}
+		var c *meetings.Captions
+		if in.svc.Rooms != nil {
+			c = in.svc.Rooms.Captions
+		}
+		out, err := c.Admin(r.Context(), method, path(r), body)
+		var ce *meetings.CaptionsError
+		switch {
+		case errors.Is(err, meetings.ErrNoCaptions):
+			return httpx.E(http.StatusNotFound, "not_installed", "The caption service is not installed.")
+		case errors.As(err, &ce) && ce.Status < 500:
+			return httpx.E(ce.Status, ce.Code, "The caption service refused this.")
+		case err != nil:
+			return httpx.E(http.StatusBadGateway, "captions_unavailable", "The caption service doesn't answer.")
+		}
+		httpx.JSON(w, http.StatusOK, out)
+		return nil
+	}
 }
 
 // actor is the administrator Admin acted for, when it says.

@@ -104,6 +104,11 @@ type Config struct {
 	// or stop it (the organization's policy and the meeting's settings).
 	Recorder  Recorder
 	MayRecord func(Identity) bool
+	// Captioner recognizes speech for live captions; nil: captions are not available. CaptionLangs are the
+	// languages that may be spoken (the first is where the meeting starts); MayCaption is who may turn them on.
+	Captioner    Captioner
+	CaptionLangs []string
+	MayCaption   func(Identity) bool
 	// Child is the number of a breakout room, made by the meeting's own room; 0 for the meeting's own room.
 	Child int
 	// A breakout room's: Help tells the meeting's hosts that someone in it asks for one of them; Breakouts is the
@@ -221,6 +226,7 @@ type Room struct {
 	bo      *breakouts
 	boView  *out // a breakout room's: the meeting's rooms as they are now
 	rec     recording
+	cap     captions
 }
 
 func NewRoom(cfg Config) *Room {
@@ -238,6 +244,9 @@ func NewRoom(cfg Config) *Room {
 	}
 	r := &Room{cfg: cfg, events: make(chan event, 256), peers: map[string]*Peer{}, done: make(chan struct{}),
 		lobby: map[string]*Peer{}, removed: map[string]bool{}, rules: cfg.Rules, boView: cfg.Breakouts}
+	if len(cfg.CaptionLangs) > 0 {
+		r.setCaptionLang(cfg.CaptionLangs[0])
+	}
 	go r.run()
 	return r
 }
@@ -468,6 +477,7 @@ func (r *Room) remove(p *Peer, reason string) {
 	for _, o := range r.peers {
 		delete(o.broken, p.ID)
 	}
+	r.captionsGone(p.ID)
 	select {
 	case p.kick <- reason:
 	default:
@@ -623,7 +633,7 @@ func (r *Room) handle(p *Peer, m *In) {
 		r.send(p, out{T: "pong"})
 	default:
 		// An unknown message changes nothing.
-		if !r.moderate(p, m) && !r.breakout(p, m) && !r.record(p, m) {
+		if !r.moderate(p, m) && !r.breakout(p, m) && !r.record(p, m) && !r.caption(p, m) {
 			r.collaborate(p, m)
 		}
 	}

@@ -181,7 +181,7 @@ func (b *bench) needs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var d live.Decision
 	room.Do(func(r *live.Room) {
-		d = r.SetNeeds(live.Needs{Recording: q.Get("recording") == "1", Captions: q.Get("captions") == "1"})
+		d = r.SetNeeds(live.Needs{Recording: q.Get("recording") == "1", Supervision: q.Get("supervision") == "1"})
 	})
 	writeJSON(w, d)
 }

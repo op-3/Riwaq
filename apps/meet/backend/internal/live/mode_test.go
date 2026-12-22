@@ -19,7 +19,7 @@ func TestDecide(t *testing.T) {
 		{"a third person moves the meeting to the server", all, "", Situation{People: 3, Current: Direct, ServerReady: true, HostReady: true}, Needs{}, Server, "server"},
 		{"back to two stays on the server", all, "", Situation{People: 2, Current: Server, ServerReady: true}, Needs{}, Server, "server"},
 		{"recording needs the server", all, "", Situation{People: 2, Current: Direct, ServerReady: true}, Needs{Recording: true}, Server, "needs_server"},
-		{"captions without a server are refused, not faked", all, "", Situation{People: 2, Current: Direct}, Needs{Captions: true}, "", "server_needed_unavailable"},
+		{"supervision without a server is refused, not faked", all, "", Situation{People: 2, Current: Direct}, Needs{Supervision: true}, "", "server_needed_unavailable"},
 		{"a guest prefers the server", all, "", Situation{People: 2, Guests: true, ServerReady: true}, Needs{}, Server, "server"},
 		{"a guest stays direct when there is no server", noHost, "", Situation{People: 2, Guests: true}, Needs{}, Direct, "small"},
 		{"no server: a capable device hosts", all, "", Situation{People: 4, Current: Direct, HostReady: true}, Needs{}, Hosted, "server_unavailable"},

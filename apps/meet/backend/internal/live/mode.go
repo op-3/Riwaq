@@ -40,14 +40,14 @@ type MediaPolicy struct {
 
 func (p MediaPolicy) allows(m Mode) bool { return slices.Contains(p.Allowed, m) }
 
-// Needs are what the meeting uses now that only the media server can do.
+// Needs are what the meeting uses now that only the media server can do. (Live captions are not one: each page
+// sends its own speech on its live connection, whatever the mode.)
 type Needs struct {
 	Recording   bool
-	Captions    bool
 	Supervision bool
 }
 
-func (n Needs) server() bool { return n.Recording || n.Captions || n.Supervision }
+func (n Needs) server() bool { return n.Recording || n.Supervision }
 
 // Situation is the meeting as it is now.
 type Situation struct {

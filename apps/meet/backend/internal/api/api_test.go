@@ -82,6 +82,9 @@ type world struct {
 }
 
 // start runs Meet against a fresh database; with, if given, adds to its meeting rooms (a media server, recording).
+// testPages serves the built pages, for browser tests (browser_test.go).
+var testPages http.Handler
+
 func start(t *testing.T, with ...func(*meetings.Rooms, *media.Placement)) *world {
 	ctx := context.Background()
 	url := testkit.Postgres(t)
@@ -126,7 +129,7 @@ func start(t *testing.T, with ...func(*meetings.Rooms, *media.Placement)) *world
 		f(rooms, place)
 	}
 	w := &world{t: t, ctx: ctx, pool: pool}
-	srv := &Server{Directory: reader, Meetings: svc, Tickets: rooms.Tickets, Limits: &limit.Limiter{Off: true}, Ready: func(context.Context) error { return nil },
+	srv := &Server{Directory: reader, Meetings: svc, Tickets: rooms.Tickets, Limits: &limit.Limiter{Off: true}, Static: testPages, Ready: func(context.Context) error { return nil },
 		Visitor: func(r *http.Request) string { return r.Header.Get("X-Test-User") },
 		Auth: func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {

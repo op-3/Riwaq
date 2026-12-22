@@ -293,6 +293,7 @@ func (r *Room) move(p *Peer, room string) {
 	k := p.Who.key()
 	b.away[k], b.where[k] = p, n
 	delete(r.peers, p.ID)
+	r.captionsGone(p.ID)
 	r.order = r.without(p.ID)
 	for _, o := range r.peers {
 		delete(o.broken, p.ID)

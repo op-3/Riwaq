@@ -12,6 +12,7 @@ import { AnnouncementCard, AssignBoard, BreakoutPanel, BreakoutPill, CreateBreak
 import { ChatPanel, FloatingReactions, HostControls, PollsPanel, ReactionBar, useCollab, type Rules } from "./collab";
 import { DeviceDialog, Preview, Video } from "./preview";
 import { RecordedNotice, RecordingPill, RecordingProblem, StartRecording, StopRecording, isProblem, mayRecord, type RecordingState } from "./recording";
+import { CaptionBar, CaptionSettings, CaptionsChip, CaptionsWarning, noCaptions, useCaptionLines, useCaptionLook, useSpeech, type CaptionsState } from "./captions";
 
 type Waiting = { id: string; name: string; guest: boolean; reason: "room" | "host"; since: number };
 type Panel = "people" | "info" | "chat" | "polls" | "host" | "breakouts";
@@ -62,6 +63,14 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   const [recProblem, setRecProblem] = useState<string | null>(null);
   const recAsked = useRef(false);
   const recNow = useRef(rec);
+  // Live captions: the room's state for this page, the text on screen, how it looks, and what went wrong.
+  const [caps, setCaps] = useState<CaptionsState>(noCaptions);
+  const capsNow = useRef(caps);
+  const capLines = useCaptionLines();
+  const [look, setLook] = useCaptionLook();
+  const [capSettings, setCapSettings] = useState(false);
+  const [capProblem, setCapProblem] = useState<string | null>(null);
+  const [capWarn, setCapWarn] = useState<{ reason: string; until: number } | null>(null);
 
   // To a breakout room: the ticket comes first, while still in the main room, which the server requires.
   const goTo = useCallback(async (n: number) => {
@@ -89,6 +98,17 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   const nameOf = useCallback((id: string) => live.current.s?.peers.find((p) => p.id === id)?.name ?? (id === live.current.s?.self?.id ? t("room.you") : ""), [t]);
   const collab = useCollab(nameOf);
   const handleCollab = collab.handle;
+  const addCaption = capLines.add;
+  const clearCaptions = capLines.clear;
+  // Everyone is told when captions turn on: from then on, what they say is sent to be recognized.
+  const captionsChanged = useCallback((x: CaptionsState) => {
+    const was = capsNow.current;
+    capsNow.current = x;
+    setCaps(x);
+    if (x.on && !was.on && !x.mine) toast({ tone: "info", text: t("cap.onNotice") });
+    if (!x.mine) { clearCaptions(); setCapSettings(false); }
+    if (x.mine && !was.mine) setCapProblem(null);
+  }, [t, toast, clearCaptions]);
 
   const onMessage = useCallback((m: ServerMessage) => {
     if (handleCollab(m)) return;
@@ -97,6 +117,14 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
         // Joining while the meeting is recorded: told before anything else.
         const x = (m.x as { recording?: RecordingState } | undefined)?.recording;
         if (x) { recNow.current = x; setRec(x); if (x.state) setRecNotice({ by: x.by }); }
+        const c = (m.x as { captions?: CaptionsState } | undefined)?.captions;
+        if (c) captionsChanged(c);
+        return;
+      }
+      case "captions": captionsChanged(m.x as CaptionsState); return;
+      case "caption": {
+        const x = m.x as { seq: number; text: string; final: boolean };
+        addCaption({ from: m.from ?? "", seq: x.seq, text: x.text, final: x.final });
         return;
       }
       case "recording": {
@@ -146,14 +174,23 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
         return;
       case "lobby": setLobby((m.x as Waiting[] | null) ?? []); return;
       case "locked": setLocked(Boolean(m.x)); return;
-      case "notice": if (m.reason === "time_limit_soon") setNotice({ until: Number(m.x) }); return;
+      case "notice":
+        if (m.reason === "time_limit_soon") setNotice({ until: Number(m.x) });
+        else if (m.reason === "captions_behind") setCapWarn({ reason: "behind", until: Date.now() + 8000 });
+        else if (m.reason === "captions_unavailable") setCapProblem("unavailable");
+        return;
       case "refused":
         if (m.id === "record") recAsked.current = false;
+        if (m.id === "captions") {
+          if (m.reason === "captions_unavailable") setCapProblem("unavailable");
+          else toast({ tone: "bad", text: t(m.reason === "e2ee" ? "cap.notWithE2ee" : "cap.notAllowed") });
+          return;
+        }
         if (m.reason === "full") toast({ tone: "bad", text: t("room.fullCantAdmit") });
         else if (m.reason === "not_host") toast({ tone: "bad", text: t("errors.forbidden") });
         else if (m.reason) toast({ tone: "bad", text: t(`collab.refused_${m.reason}`) });
     }
-  }, [t, toast, handleCollab, nameOf]);
+  }, [t, toast, handleCollab, nameOf, captionsChanged, addCaption]);
 
   // One engine for the whole visit; the page's own camera and microphone go to it as they change.
   // One engine for each room the page is in; the page's own camera and microphone go to it as they change.
@@ -191,6 +228,14 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   useEffect(() => { void engine.current?.setLocal("mic", media.micOn ? media.mic : null); }, [media.mic, media.micOn]);
   useEffect(() => { void engine.current?.setLocal("cam", media.camOn ? media.cam : null); }, [media.cam, media.camOn]);
   useEffect(() => { void engine.current?.setLocal("screen", screen); }, [screen]);
+  // While anyone sees captions, one's own speech is sent to be recognized (only with the microphone on).
+  useSpeech(caps.on && media.micOn && where === 0, media.mic, (b) => engine.current?.sendSpeech(b),
+    () => toast({ tone: "bad", text: t("cap.micFailed") }));
+  useEffect(() => {
+    if (!capWarn) return;
+    const i = setTimeout(() => setCapWarn(null), Math.max(0, capWarn.until - Date.now()));
+    return () => clearTimeout(i);
+  }, [capWarn]);
 
   // The meeting is over for this person: the page says why.
   useEffect(() => {
@@ -234,6 +279,12 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   const openBreakouts = (plan: Plan) => { setCreating(false); setAssigning(null); send({ t: "breakout_open", breakout: plan }); setPanel("breakouts"); };
   const micHeld = !runs && !collab.rules.unmute && !mayUnmute && !media.micOn;
   const recordable = where === 0 && mayRecord(door, runs);
+  const captionable = where === 0 && (caps.offered || caps.mine);
+  const toggleCaptions = () => {
+    if (!caps.mine) setCapProblem(null);
+    if (caps.mine) setCapSettings(false);
+    send({ t: "captions", on: !caps.mine });
+  };
   const openPanel = (p: Panel) => {
     setPanel((x) => (x === p ? null : p));
     if (p === "chat") collab.clearUnread();
@@ -242,7 +293,7 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   return (
     <div className="flex h-dvh flex-col bg-ink text-on-dark">
       <TopBar door={door} s={s} locked={locked}
-        pill={<><RecordingPill rec={rec} />{bo && (where ? <BreakoutPill label={roomName(t, { n: where, name: here?.name })} closes={bo.closes} /> : runs && <BreakoutPill label={t("breakout.title")} closes={bo.closes} />)}</>} />
+        pill={<><RecordingPill rec={rec} />{caps.on && where === 0 && <CaptionsChip />}{bo && (where ? <BreakoutPill label={roomName(t, { n: where, name: here?.name })} closes={bo.closes} /> : runs && <BreakoutPill label={t("breakout.title")} closes={bo.closes} />)}</>} />
       <Banners s={s} notice={notice} />
       <div className="flex min-h-0 flex-1 gap-12 px-12">
         <div className="relative flex min-w-0 flex-1">
@@ -262,6 +313,17 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
               <ReactionBar onPick={(what) => send({ t: "react", value: what })} />
             </div>
           )}
+          {capSettings && caps.mine && (
+            <div className="absolute inset-x-0 bottom-8 z-20 flex justify-center px-8">
+              <CaptionSettings caps={caps} look={look} runs={runs} onLook={setLook} onLang={(l) => send({ t: "caption_lang", value: l })} />
+            </div>
+          )}
+          {(caps.mine || capProblem) && where === 0 && (
+            <div className={cx("pointer-events-none absolute inset-x-0 z-10 flex flex-col items-center gap-8 px-8", look.position === "top" ? "top-8" : "bottom-8", capSettings && "invisible")}>
+              {capWarn && <CaptionsWarning reason={capWarn.reason} />}
+              <CaptionBar lines={capLines.lines} look={look} nameOf={nameOf} problem={capProblem} />
+            </div>
+          )}
         </div>
         {panel === "people" && <PeoplePanel s={s} lobby={lobby} runs={runs} locked={locked} send={send} onClose={() => setPanel(null)} />}
         {panel === "info" && <InfoPanel door={door} s={s} onClose={() => setPanel(null)} />}
@@ -277,7 +339,8 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
         onReact={() => setReacting((r) => !r)} onHand={() => send({ t: "hand", on: !self?.hand })}
         onPanel={openPanel} onLeave={leave} onEnd={() => setEnding(true)}
         onBreakouts={runs && where === 0 ? () => (bo ? setPanel("breakouts") : setCreating(true)) : undefined} title={where ? roomName(t, { n: where, name: here?.name }) : undefined}
-        recording={!!rec.state} onRecord={recordable ? () => setRecDialog(rec.state ? "stop" : "start") : undefined} />
+        recording={!!rec.state} onRecord={recordable ? () => setRecDialog(rec.state ? "stop" : "start") : undefined}
+        captions={captionable ? { mine: caps.mine, unavailable: !!capProblem && !caps.mine, onToggle: toggleCaptions, onSettings: () => setCapSettings((o) => !o) } : undefined} />
       {recDialog === "start" && <StartRecording door={door} onClose={() => setRecDialog(null)} onStart={() => record(true)} />}
       {recDialog === "stop" && <StopRecording rec={rec} onClose={() => setRecDialog(null)} onStop={() => record(false)} />}
       {recNotice && !recDialog && <RecordedNotice by={recNotice.by} onClose={() => setRecNotice(null)} onLeave={() => { setRecNotice(null); leave(); }} />}
@@ -376,6 +439,7 @@ function Stage({ s, media, mirror, screen, speakerId }: { s: EngineState; media:
   const presenting = shared ? { name: shared.name, track: s.tracks[shared.id]!.screen! } : screen ? { name: t("room.you"), track: screen } : null;
   const n = tiles.length;
   const cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
+  const rows = Math.ceil(n / cols);
   return (
     <div className="flex min-w-0 flex-1 gap-12">
       {presenting && (
@@ -384,10 +448,19 @@ function Stage({ s, media, mirror, screen, speakerId }: { s: EngineState; media:
           <figcaption className="absolute start-12 bottom-12 rounded-pill bg-ink/70 px-10 py-4 text-caption"><bdi>{t("room.presenting", { name: presenting.name })}</bdi></figcaption>
         </figure>
       )}
-      <div className={cx("grid min-w-0 flex-1 content-center gap-8", presenting && "max-w-320 grid-cols-1 content-start overflow-y-auto")}
-        style={presenting ? undefined : { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-        {tiles.map((tile) => <TileView key={tile.id} tile={tile} mirror={mirror} />)}
-      </div>
+      {presenting ? (
+        <div className="grid min-w-0 max-w-320 flex-1 grid-cols-1 content-start gap-8 overflow-y-auto">
+          {tiles.map((tile) => <TileView key={tile.id} tile={tile} mirror={mirror} />)}
+        </div>
+      ) : (
+        // As wide as the stage, or as its height allows: 16:9 tiles that all fit, never over the toolbar.
+        <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center [container-type:size]">
+          <div className="grid gap-8" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+            width: `min(100cqw, (100cqh - ${(rows - 1) * 8}px) / ${rows} * 16 / 9 * ${cols} + ${(cols - 1) * 8}px)` }}>
+            {tiles.map((tile) => <TileView key={tile.id} tile={tile} mirror={mirror} />)}
+          </div>
+        </div>
+      )}
       {s.peers.map((p) => <Sound key={p.id} track={s.tracks[p.id]?.mic} speakerId={speakerId} />)}
     </div>
   );
@@ -434,12 +507,13 @@ function Sound({ track, speakerId }: { track?: MediaStreamTrack | null; speakerI
   return <audio ref={ref} autoPlay />;
 }
 
-function Toolbar({ door, media, screen, runs, panel, people, waiting, rules, micHeld, hand, reacting, unread, newPoll, onMic, onCam, onShare, onDevices, onReact, onHand, onPanel, onLeave, onEnd, onBreakouts, title, recording, onRecord }: {
+function Toolbar({ door, media, screen, runs, panel, people, waiting, rules, micHeld, hand, reacting, unread, newPoll, onMic, onCam, onShare, onDevices, onReact, onHand, onPanel, onLeave, onEnd, onBreakouts, title, recording, onRecord, captions }: {
   door: Door; media: LocalMedia; screen: boolean; runs: boolean; panel: Panel | null; people: number; waiting: number;
   rules: Rules; micHeld: boolean; hand: boolean; reacting: boolean; unread: number; newPoll: boolean;
   onMic: () => void; onCam: () => void; onShare: () => void; onDevices: () => void; onReact: () => void; onHand: () => void;
   onPanel: (p: Panel) => void; onLeave: () => void; onEnd: () => void; onBreakouts?: () => void; title?: string;
   recording: boolean; onRecord?: () => void;
+  captions?: { mine: boolean; unavailable: boolean; onToggle: () => void; onSettings: () => void };
 }) {
   const { t, lang } = useI18n();
   const [now, setNow] = useState(new Date());
@@ -481,11 +555,18 @@ function Toolbar({ door, media, screen, runs, panel, people, waiting, rules, mic
         <button type="button" aria-pressed={hand} onClick={onHand} className={cx(round(!hand), hand && "bg-lav text-text")} aria-label={hand ? t("collab.lowerHand") : t("collab.raiseHand")} title={hand ? t("collab.lowerHand") : t("collab.raiseHand")}>
           <Icon name="hand" size={20} />
         </button>
+        {captions && (
+          <button type="button" aria-pressed={captions.mine} onClick={captions.onToggle} disabled={captions.unavailable}
+            className={cx(round(!captions.mine), captions.mine && "bg-lav text-text")} aria-label={t(captions.mine ? "cap.turnOff" : "cap.turnOn")} title={t(captions.mine ? "cap.turnOff" : "cap.turnOn")}>
+            <Icon name={captions.mine ? "captions" : "captions-off"} size={20} />
+          </button>
+        )}
         <Menu label={t("room.more")} className="min-w-240" triggerClassName={round(true)} trigger={<Icon name="ellipsis-vertical" size={20} />}
           items={[
             { label: t("collab.polls"), icon: "vote", onSelect: () => onPanel("polls") },
             ...(onBreakouts ? [{ label: t("breakout.title"), icon: "split" as IconName, onSelect: onBreakouts }] : []),
             ...(onRecord ? [{ label: t(recording ? "rec.stop" : "rec.record"), icon: (recording ? "square" : "circle-dot") as IconName, onSelect: onRecord }] : []),
+            ...(captions?.mine ? [{ label: t("cap.title"), icon: "captions" as IconName, onSelect: captions.onSettings }] : []),
             { label: t("devices.settings"), icon: "settings", onSelect: onDevices },
           ]} />
         {runs ? (

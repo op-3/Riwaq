@@ -51,6 +51,11 @@ export class Signal {
     else if (this.queue.length < 50) this.queue.push(s);
   }
 
+  /** Sends speech for live captions: dropped, not queued, when the connection is down or behind (it is live). */
+  sendBinary(b: ArrayBuffer) {
+    if (this.ws?.readyState === WebSocket.OPEN && this.ws.bufferedAmount < 64 * 1024) this.ws.send(b);
+  }
+
   /** Closes for good. `last` is the final message: leaving, or moving to a breakout room (which keeps one's place). */
   close(last: object = { t: "leave" }) {
     this.closed = true;

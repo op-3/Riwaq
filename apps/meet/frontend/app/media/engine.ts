@@ -82,6 +82,7 @@ export class Engine {
   private lastCaps = "";
   private probedUp = 0;
   private probed = false;
+  private stopped = false;
   // Connections that have been up at least once, by epoch and peer: one that is still being set up is connecting,
   // not lost.
   private everUp = new Set<string>();
@@ -104,6 +105,11 @@ export class Engine {
 
   private online = () => this.signal.nudge();
 
+  /** Speech for live captions: 16 kHz mono 16-bit audio from one's own microphone. */
+  sendSpeech(b: ArrayBuffer) {
+    this.signal.sendBinary(b);
+  }
+
   /** Sends a message on the live connection (collaboration, moderation). */
   send(m: object) {
     this.signal.send(m);
@@ -124,6 +130,9 @@ export class Engine {
   }
 
   private stop(reason: string, status: Status = "ended", last?: object) {
+    // Closing the live connection reports that it closed, which asks to stop again: the first reason stands.
+    if (this.stopped) return;
+    this.stopped = true;
     clearInterval(this.statsTimer);
     if (typeof window !== "undefined") window.removeEventListener("online", this.online);
     this.transport?.close();
