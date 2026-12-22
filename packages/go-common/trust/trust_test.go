@@ -108,6 +108,11 @@ func TestStore(t *testing.T) {
 	if err := get("hooks.wahat.example"); Reason(err) != "unknown_authority" {
 		t.Fatalf("before the authority is trusted: %v (%s)", err, Reason(err))
 	}
+	// One client for a program's whole life: an authority added later counts for it too.
+	kept := &http.Client{Transport: &http.Transport{DialTLSContext: s.DialTLS}}
+	if _, err := kept.Get(srv.URL); Reason(err) != "unknown_authority" {
+		t.Fatalf("DialTLS before: %v", err)
+	}
 	if l, _ := s.List(); len(l) != 0 {
 		t.Fatal(l)
 	}
@@ -125,6 +130,11 @@ func TestStore(t *testing.T) {
 	s.checked = time.Time{}
 	if err := get("hooks.wahat.example"); err != nil {
 		t.Fatalf("after: %v", err)
+	}
+	if res, err := kept.Get(srv.URL); err != nil {
+		t.Fatalf("DialTLS after: %v", err)
+	} else {
+		res.Body.Close()
 	}
 	if err := get("other.wahat.example"); Reason(err) != "wrong_name" {
 		t.Fatalf("a name the certificate does not carry: %v (%s)", err, Reason(err))

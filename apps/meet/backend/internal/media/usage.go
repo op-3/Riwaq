@@ -21,8 +21,10 @@ type Usage struct {
 }
 
 // peoplePerCPU is how many people in meetings the built-in server is set to take for each of its processors, until an
-// administrator sets another number. MEASURE
-const peoplePerCPU = 20
+// administrator sets another number. Measured with tests/media/load on a laptop's processor (i7-1265U): meetings of
+// ten in which everyone sends a 400 kbit/s camera used one processor for every twelve people, with nothing lost. Half
+// of that leaves room for the rest of Riwaq on the same server and for meetings that need more.
+const peoplePerCPU = 6
 
 // PeopleFor is the built-in server's capacity on a machine with so many processors.
 func PeopleFor(cpus int) int { return max(1, cpus) * peoplePerCPU }

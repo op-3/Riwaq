@@ -336,6 +336,8 @@ type Rooms struct {
 
 	mu sync.Mutex
 	m  map[uuid.UUID]*liveRoom
+
+	closesAt time.Time // when Meet is off: the end of the notice; only CheckAccess uses it
 }
 
 type liveRoom struct {
@@ -424,6 +426,11 @@ func (rs *Rooms) End(meeting uuid.UUID, why string) bool {
 // expel closes the connections, in every meeting running now, of people who may no longer be in one.
 func (rs *Rooms) expel(why func(live.Identity) string) {
 	rs.Tickets.Forget(func(who live.Identity) bool { return why(who) != "" })
+	rs.each(func(r *live.Room) { r.Expel(why) })
+}
+
+// each does something in every running meeting.
+func (rs *Rooms) each(f func(*live.Room)) {
 	rs.mu.Lock()
 	rooms := make([]*live.Room, 0, len(rs.m))
 	for _, lr := range rs.m {
@@ -431,7 +438,31 @@ func (rs *Rooms) expel(why func(live.Identity) string) {
 	}
 	rs.mu.Unlock()
 	for _, r := range rooms {
-		r.Do(func(r *live.Room) { r.Expel(why) })
+		r.Do(f)
+	}
+}
+
+// Notice is how long running meetings have left once Meet is turned off or put into maintenance.
+const Notice = 5 * time.Minute
+
+// closing warns the running meetings when Meet was turned off, and ends them when the notice is over. Nobody new
+// comes in meanwhile: the door is closed at once.
+func (rs *Rooms) closing(now time.Time) {
+	a, ok := rs.Service.Directory.App(App)
+	if !ok || a.State == "on" {
+		if !rs.closesAt.IsZero() {
+			rs.closesAt = time.Time{}
+			rs.each(func(r *live.Room) { r.Closing(time.Time{}) })
+		}
+		return
+	}
+	switch {
+	case rs.closesAt.IsZero():
+		rs.closesAt = now.Add(Notice)
+		at := rs.closesAt
+		rs.each(func(r *live.Room) { r.Closing(at) })
+	case !now.Before(rs.closesAt):
+		rs.each(func(r *live.Room) { r.End("", "ended_by_admin") })
 	}
 }
 
@@ -454,6 +485,7 @@ func (rs *Rooms) CheckAccess(ctx context.Context) error {
 		return err
 	}
 	now := rs.Service.now()
+	rs.closing(now)
 	rs.expel(func(who live.Identity) string {
 		if who.Role == live.RoleWatcher {
 			// Admin decided about them, and they need no access to Meet of their own; they must still be active.
@@ -462,7 +494,7 @@ func (rs *Rooms) CheckAccess(ctx context.Context) error {
 			}
 			return "no_access"
 		}
-		if who.Guest && pol.Guests || !who.Guest && rs.Service.Directory.MayOpen(App, who.User, now).Allowed {
+		if who.Guest && pol.Guests || !who.Guest && rs.Service.Directory.HasAccess(App, who.User, now) {
 			return ""
 		}
 		return "no_access"

@@ -1,0 +1,105 @@
+# A media server for Riwaq Meet on a machine of its own, beside the one Riwaq installs with Meet. README.md says how.
+#   docker compose up -d                       the media server, with HTTPS from Let's Encrypt or your own certificate
+#   docker compose --profile relay up -d       a relay as well, on its own address, reachable on port 443 over TLS
+# Settings are in .env (copy node.env.example). Riwaq Agent does not manage this machine: updates here are yours.
+name: riwaq-media-node
+
+x-service: &service
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  cap_drop: [ALL]
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+
+services:
+  # It works alone. Do not give LiveKit servers a common Redis: they would become one cluster that places meetings
+  # itself, while Meet decides which server holds a meeting and moves meetings when one fails.
+  livekit:
+    <<: *service
+    image: livekit/livekit-server@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c # v1.14.1
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        log_level: warn
+        rtc:
+          node_ip: "${NODE_IP:?the public IPv4 address of this machine}"
+          use_external_ip: false
+          udp_port: 7882
+          tcp_port: 7881
+        keys:
+          "${API_KEY:?any name, such as riwaq}": "${API_SECRET:?a secret of 32 characters or more}"
+    ports:
+      - "${NODE_BIND:-0.0.0.0}:7882:7882/udp"
+      - "${NODE_BIND:-0.0.0.0}:7881:7881/tcp"
+    healthcheck: { test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:7880/"], interval: 10s, timeout: 4s, retries: 6, start_period: 15s }
+
+  # Meet and people's browsers reach the server only through HTTPS.
+  web:
+    <<: *service
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      CADDYFILE: |
+        {
+          admin off
+        }
+        ${HOST:?the name of this machine, such as media-1.example.org} {
+          tls ${TLS:?an email address, or the paths of your certificate and key}
+          reverse_proxy livekit:7880
+        }
+    command: ["sh", "-c", 'printf "%s" "$$CADDYFILE" > /config/Caddyfile && exec caddy run --config /config/Caddyfile']
+    ports:
+      - "${NODE_BIND:-0.0.0.0}:80:80"
+      - "${NODE_BIND:-0.0.0.0}:443:443"
+    volumes:
+      - ./certs:/certs:ro
+      - web:/data
+    tmpfs: ["/config:size=1m"]
+    depends_on: { livekit: { condition: service_healthy } }
+
+  # For people whose network lets out nothing but HTTPS. Port 443 is taken by the web server, here as on Riwaq's own
+  # server, so this relay needs a second IP address on this machine. Private addresses are refused, so nobody
+  # reaches your network through it.
+  relay:
+    <<: *service
+    image: coturn/coturn@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f # 4.19.2
+    profiles: [relay]
+    entrypoint: ["/bin/sh", "-c"]
+    # People who can use only the relay reach the media server through it as well. Both run here, and a server can't always
+    # reach its own public address, so the relay takes that address to mean the media server beside it. Docker may give
+    # the media server another address when it starts again; the relay then starts again with the new one.
+    # The secret reaches it in a private in-memory file, so it never appears among its arguments.
+    command:
+      - >-
+        umask 077 && printf 'use-auth-secret\nstatic-auth-secret=%s\n' "$$RELAY_SECRET" > /run/relay/relay.conf;
+        trap 'kill $$pid; wait $$pid; exit 0' TERM INT;
+        while :; do
+        ip="$$(getent ahostsv4 livekit | awk 'NR==1{print $$1}')";
+        if [ -z "$$pid" ] || [ -n "$$ip" ] && [ "$$ip" != "$$was" ]; then
+        [ -n "$$pid" ] && kill $$pid && wait $$pid;
+        was="$$ip";
+        turnserver -c /run/relay/relay.conf --log-file=stdout --simple-log --pidfile=/run/relay/relay.pid
+        --listening-port=3478 --tls-listening-port=5349 --cert=/certs/relay.pem --pkey=/certs/relay.key
+        --min-port=49160 --max-port=65535 --realm=riwaq --fingerprint --no-multicast-peers --no-tcp-relay
+        --user-quota=24 --total-quota=4000
+        --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255 --denied-peer-ip=100.64.0.0-100.127.255.255
+        --denied-peer-ip=127.0.0.0-127.255.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255
+        --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+        --allowed-peer-ip="$$(hostname -i | cut -d' ' -f1)" --allowed-peer-ip="$$NODE_IP"
+        $${ip:+--external-ip=$$NODE_IP/$$ip --allowed-peer-ip=$$ip} & pid=$$!;
+        fi;
+        sleep 10 & wait $$!; kill -0 $$pid || exit 1;
+        done
+    environment:
+      RELAY_SECRET: "${RELAY_SECRET:-}"
+      NODE_IP: "${NODE_IP}"
+    cap_add: [NET_BIND_SERVICE]
+    ports:
+      - "${RELAY_IP:-127.0.0.1}:3478:3478/udp"
+      - "${RELAY_IP:-127.0.0.1}:3478:3478/tcp"
+      - "${RELAY_IP:-127.0.0.1}:443:5349/tcp"
+    volumes: ["./certs:/certs:ro"]
+    tmpfs: ["/run/relay:size=1m,mode=1777", "/var/lib/coturn:size=16m,mode=1777"]
+
+volumes:
+  web:

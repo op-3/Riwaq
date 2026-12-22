@@ -78,7 +78,7 @@ export function Gone({ reason, again, againLabel }: { reason: string; again?: ()
   const { t } = useI18n();
   const g = GONE[reason] ?? GONE.not_found!;
   return (
-    <StateMessage art={g.art} title={t(`gone.${g.key}`)}
+    <StateMessage page art={g.art} title={t(`gone.${g.key}`)}
       actions={<>{again && <Button kind="secondary" icon="rotate-ccw" onClick={again}>{againLabel ?? t("join.askAgain")}</Button>}<ButtonLink to="/">{t("join.backToMeet")}</ButtonLink></>}>
       {t(`gone.${g.key}Hint`)}
     </StateMessage>
@@ -220,7 +220,7 @@ function Left({ reason, again }: { reason: string; again: () => void }) {
   const { t } = useI18n();
   if (reason === "left")
     return (
-      <StateMessage art={clockArt} title={t("join.youLeft")} actions={<><Button kind="secondary" icon="rotate-ccw" onClick={again}>{t("join.rejoin")}</Button><ButtonLink to="/">{t("join.backToMeet")}</ButtonLink></>}>
+      <StateMessage page art={clockArt} title={t("join.youLeft")} actions={<><Button kind="secondary" icon="rotate-ccw" onClick={again}>{t("join.rejoin")}</Button><ButtonLink to="/">{t("join.backToMeet")}</ButtonLink></>}>
         {t("join.youLeftHint")}
       </StateMessage>
     );

@@ -271,6 +271,14 @@ func (c *Copy) MayOpen(appID, userID string, now time.Time) Decision {
 	return Decision{Reason: "no_access", EndedAt: c.ended(appID, userID, now)}
 }
 
+// HasAccess is whether the person has access to the app, on or not: for what they were doing when it was turned off.
+func (c *Copy) HasAccess(appID, userID string, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a, ok := c.apps[appID]
+	return ok && c.person(userID).Allowed && (a.Core || c.granted(appID, userID, now))
+}
+
 func (c *Copy) person(userID string) Decision {
 	p, ok := c.people[userID]
 	switch {

@@ -32,6 +32,7 @@ import (
 	"riwaq/common/pg"
 	"riwaq/common/seal"
 	"riwaq/common/session"
+	"riwaq/common/trust"
 	"riwaq/meet/internal/api"
 	"riwaq/meet/internal/db"
 	"riwaq/meet/internal/limit"
@@ -89,6 +90,9 @@ func serve(ctx context.Context, e *env.Reader) error {
 	maxAge, addr := e.Duration("SESSION_MAX_AGE", 30*24*time.Hour), e.String("LISTEN", ":8080")
 	adminAddr := e.String("INTERNAL_LISTEN", ":8090")
 	proxies := e.String("TRUSTED_PROXIES", "")
+	// Media servers and relays of the organization may have certificates of its own authorities.
+	media.Trusted = &trust.Store{Dir: e.String("TRUST_DIR", "")}
+	http.DefaultTransport.(*http.Transport).DialTLSContext = media.Trusted.DialTLS
 	// The media server installed with Meet (LiveKit): the address pages connect to, the one Meet calls on the
 	// private network, and its key. Without it, meetings use direct connections only.
 	var b builtin

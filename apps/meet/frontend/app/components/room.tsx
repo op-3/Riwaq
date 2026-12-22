@@ -45,7 +45,7 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   const [screen, setScreen] = useState<MediaStreamTrack | null>(null);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [ending, setEnding] = useState(false);
-  const [notice, setNotice] = useState<{ until: number } | null>(null);
+  const [notice, setNotice] = useState<{ until: number; closing: boolean } | null>(null);
   const engine = useRef<Engine | null>(null);
   // Breakout rooms: where this page is (0: the meeting's main room), the rooms, and one's own room.
   const [where, setWhere] = useState(0);
@@ -85,6 +85,7 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
       return;
     }
     exit.current = { move: n };
+    engine.current = null; // as in backToMain
     setS(null);
     setLobby([]);
     setPanel((p) => (p === "breakouts" || p === "host" ? null : p));
@@ -92,8 +93,14 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   }, [door.code, t, toast]);
   const backToMain = useCallback((closed: boolean) => {
     exit.current = closed ? null : { back: true };
+    // Nothing the old room still says counts from here: its last "ended", heard after the page has moved on, was taken
+    // for the end of the meeting and put the person out of it.
+    engine.current = null;
     setS(null);
     setWhere(0);
+    // The main room tells about the breakout rooms again if they are still open, and says nothing if they closed.
+    setBo(null);
+    setMine(0);
   }, []);
 
   // The latest of what message handlers need, without restarting the engine when it changes.
@@ -186,7 +193,7 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
       case "lobby": setLobby((m.x as Waiting[] | null) ?? []); return;
       case "locked": setLocked(Boolean(m.x)); return;
       case "notice":
-        if (m.reason === "time_limit_soon") setNotice({ until: Number(m.x) });
+        if (m.reason === "time_limit_soon" || m.reason === "closing") setNotice({ until: Number(m.x), closing: m.reason === "closing" });
         else if (m.reason === "captions_behind") setCapWarn({ reason: "behind", until: Date.now() + 8000 });
         else if (m.reason === "captions_unavailable") setCapProblem("unavailable");
         return;
@@ -317,6 +324,7 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
             {where > 0 && <InBreakout name={roomName(t, { n: where, name: here?.name })} mayReturn={!!bo?.canReturn || runs}
               onHelp={() => send({ t: "help" })} onBack={() => backToMain(false)} />}
             {where === 0 && bo && !runs && (mine > 0 || bo.choose) && <RoomsOpen bo={bo} mine={mine} onJoin={(n) => void goTo(n)} />}
+            {runs && panel !== "people" && <Knock lobby={lobby} send={send} onShow={() => setPanel("people")} />}
             {announcement && <AnnouncementCard a={announcement} onClose={() => setAnnouncement(null)} />}
           </div>
           {assigning && <AssignBoard count={assigning.count} people={s.peers} onCancel={() => setAssigning(null)}
@@ -378,6 +386,30 @@ function Dark({ children }: { children: React.ReactNode }) {
   return <div className="flex min-h-dvh flex-col items-center justify-center gap-12 bg-ink text-on-dark">{children}</div>;
 }
 
+/** Somebody asks to come in: a host is told in words, where they are looking, and can answer there. */
+function Knock({ lobby, send, onShow }: { lobby: Waiting[]; send: (m: object) => void; onShow: () => void }) {
+  const { t } = useI18n();
+  const [seen, setSeen] = useState<string[]>([]);
+  const asking = lobby.filter((w) => w.reason === "room");
+  const first = asking.find((w) => !seen.includes(w.id));
+  if (!first) return null;
+  return (
+    <div className="flex w-[min(520px,calc(100vw-32px))] flex-wrap items-center gap-12 rounded-lg bg-surface p-16 text-text shadow-popover">
+      <Avatar name={first.name} size={32} />
+      <p role="status" className="min-w-0 flex-1 basis-160 text-small break-words">
+        {asking.length === 1 ? t("room.asksToJoin", { name: first.name }) : t("room.waitingCount", { count: asking.length })}
+      </p>
+      <span className="flex items-center gap-8">
+        {asking.length === 1 ? <>
+          <Button kind="ghost" onClick={() => send({ t: "deny", id: first.id })}>{t("room.deny")}</Button>
+          <Button onClick={() => send({ t: "admit", id: first.id })}>{t("room.admit")}</Button>
+        </> : <Button onClick={onShow}>{t("room.showWaiting")}</Button>}
+        <IconButton icon="x" kind="ghost" label={t("breakout.dismiss")} onClick={() => setSeen(asking.map((w) => w.id))} />
+      </span>
+    </div>
+  );
+}
+
 /** Asking to join, or waiting for a host to arrive: one's own preview stays, nothing is sent. */
 function WaitingScreen({ door, mirror, reason, media, onToggle, onDevices, onCancel, devicesOpen, closeDevices, choose }: {
   door: Door; mirror: boolean; reason: "room" | "host"; media: LocalMedia; onToggle: (k: "mic" | "cam") => void; onDevices: () => void; onCancel: () => void;
@@ -422,13 +454,13 @@ export function TopBar({ e2ee, s, locked, pill }: { e2ee: boolean; s: EngineStat
 }
 
 /** What the connection is doing, said only when it matters. */
-function Banners({ s, notice }: { s: EngineState; notice: { until: number } | null }) {
+function Banners({ s, notice }: { s: EngineState; notice: { until: number; closing: boolean } | null }) {
   const { t } = useI18n();
   let text = "", tone: "warn" | "info" = "info", icon: IconName = "loader-circle";
   if (s.status === "reconnecting") { text = t("room.reconnecting"); tone = "warn"; icon = "wifi-off"; }
   else if (s.status === "switching") text = t("room.switching");
   else if (s.quality.level === "poor" || s.quality.level === "lost") { text = t(`room.weak_${s.quality.cause || "local"}`); tone = "warn"; icon = "signal-low"; }
-  else if (notice && notice.until > Date.now()) { text = t("room.timeLimitSoon", { count: Math.max(1, Math.round((notice.until - Date.now()) / 60000)) }); tone = "warn"; icon = "hourglass"; }
+  else if (notice && notice.until > Date.now()) { text = t(notice.closing ? "room.closing" : "room.timeLimitSoon", { count: Math.max(1, Math.round((notice.until - Date.now()) / 60000)) }); tone = "warn"; icon = "hourglass"; }
   if (!text) return null;
   return (
     <div role="status" className="flex justify-center px-12 pb-8">

@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { I18nProvider } from "@riwaq/i18n";
-import { Dialog, Field, Pagination, Table, TextInput } from "./index";
+import { Dialog, Field, PageTitle, Pagination, Table, Tabs, TextInput } from "./index";
 import ui from "./messages";
 
 // jsdom has no modal dialogs.
@@ -53,4 +53,22 @@ it("stops paging at the ends", () => {
   expect(screen.getByText("17-24")).toBeTruthy();
   expect((screen.getByLabelText("Next page") as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByLabelText("Page 3").getAttribute("aria-current")).toBe("page");
+});
+
+it("lets a page's name decide at which end it is cut off", () => {
+  // dir="auto" skips what is inside a <bdi>: an Arabic name in one was cut at its beginning on narrow screens.
+  wrap(<PageTitle title={<bdi>اجتماعات رِواق</bdi>} />, "ar");
+  const h1 = screen.getByRole("heading", { level: 1 });
+  expect(h1.getAttribute("dir")).toBe("auto");
+  expect(h1.querySelector("bdi")).toBeNull();
+  expect(h1.textContent).toBe("اجتماعات رِواق");
+});
+
+it("scrolls the open tab into view only once the page has its direction", () => {
+  // Scrolled while the page still ran left to right, an Arabic page showed the wrong end of its tabs.
+  document.documentElement.dir = "ltr";
+  const seen: string[] = [];
+  Element.prototype.scrollIntoView = function () { seen.push(document.documentElement.dir); };
+  wrap(<Tabs items={[{ to: "/", label: "الأشخاص" }]} label="الأقسام" />, "ar");
+  expect(seen).toEqual(["rtl"]);
 });

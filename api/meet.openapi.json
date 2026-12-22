@@ -1,0 +1,1527 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Riwaq Meet API",
+    "version": "v1",
+    "license": {
+      "name": "AGPL-3.0-only",
+      "identifier": "AGPL-3.0-only"
+    },
+    "description": "The API behind Riwaq Meet. People of the organization use a browser session; guests join with a pass that is good for one meeting.\n\nA meeting the person may not see answers 404, never 403. Every request is checked against Meet's copy of Admin's directory feed (the app on, the person allowed) and against the organization's meeting policy. What administrators do goes through Riwaq Admin's API (/api/v1/meet). A test holds this file to the router. Request and response bodies are the TypeScript types in `apps/meet/frontend/app/lib/api.ts`."
+  },
+  "servers": [
+    {
+      "url": "/meet",
+      "description": "Behind the reverse proxy, in the single-domain layout. With a domain of its own the prefix is empty. The service itself listens without it."
+    }
+  ],
+  "tags": [
+    {
+      "name": "Service"
+    },
+    {
+      "name": "Signing in"
+    },
+    {
+      "name": "Joining"
+    },
+    {
+      "name": "Meetings"
+    },
+    {
+      "name": "History and recordings"
+    },
+    {
+      "name": "You"
+    }
+  ],
+  "paths": {
+    "/healthz": {
+      "get": {
+        "tags": [
+          "Service"
+        ],
+        "summary": "Whether the process runs",
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [
+          "Service"
+        ],
+        "summary": "Whether Meet can serve: its database and session store answer",
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "503": {
+            "description": "Not ready",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/backchannel": {
+      "post": {
+        "tags": [
+          "Signing in"
+        ],
+        "summary": "Back-channel sign-out, called by the sign-in service with a signed logout token",
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "get": {
+        "tags": [
+          "Signing in"
+        ],
+        "summary": "Starts signing in with Riwaq's sign-in service",
+        "responses": {
+          "302": {
+            "description": "Redirects"
+          }
+        }
+      }
+    },
+    "/auth/callback": {
+      "get": {
+        "tags": [
+          "Signing in"
+        ],
+        "summary": "Where the sign-in service returns a person",
+        "responses": {
+          "302": {
+            "description": "Redirects"
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "Signing in"
+        ],
+        "summary": "Signs out here and at the sign-in service",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Something in the request is not valid; fields says what",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ]
+      }
+    },
+    "/api/v1/live": {
+      "get": {
+        "tags": [
+          "Joining"
+        ],
+        "summary": "The meeting itself: a WebSocket, opened with a ticket from /join/{code}/ticket. Everything in a meeting (lobby, media signals, chat, polls, moderation, captions) is a message on it, and the server decides each",
+        "responses": {
+          "101": {
+            "description": "The connection is a WebSocket now"
+          },
+          "403": {
+            "description": "The ticket is not valid, was used or has expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watch/again": {
+      "post": {
+        "tags": [
+          "Joining"
+        ],
+        "summary": "Renews a supervisor's ticket while they watch a meeting, as long as they may",
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ]
+      }
+    },
+    "/api/v1/join/{code}": {
+      "get": {
+        "tags": [
+          "Joining"
+        ],
+        "summary": "What the door says about a meeting: somebody not invited learns only that it exists",
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many tries; wait",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Nine digits"
+          }
+        ]
+      }
+    },
+    "/api/v1/join/{code}/guest": {
+      "post": {
+        "tags": [
+          "Joining"
+        ],
+        "summary": "A guest gives a name, when the meeting and the organization allow guests",
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many tries; wait",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Nine digits"
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ]
+      }
+    },
+    "/api/v1/join/{code}/ticket": {
+      "post": {
+        "tags": [
+          "Joining"
+        ],
+        "summary": "A ticket for the live connection, good once and for a short time",
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many tries; wait",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Nine digits"
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ]
+      }
+    },
+    "/api/v1/join/{code}/probe": {
+      "get": {
+        "tags": [
+          "Joining"
+        ],
+        "summary": "Data to measure the download speed before joining",
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many tries; wait",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Nine digits"
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Joining"
+        ],
+        "summary": "Takes data to measure the upload speed before joining; nothing is kept",
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many tries; wait",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Nine digits"
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ]
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "You"
+        ],
+        "summary": "The person, what they may do in Meet, and the organization's settings that concern them",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/preferences": {
+      "get": {
+        "tags": [
+          "You"
+        ],
+        "summary": "The person's own settings for meetings",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "You"
+        ],
+        "summary": "Changes them",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Something in the request is not valid; fields says what",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ]
+      }
+    },
+    "/api/v1/people": {
+      "get": {
+        "tags": [
+          "You"
+        ],
+        "summary": "Finds people and groups to invite",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meetings": {
+      "get": {
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "Upcoming meetings, repeats included, and those that run now",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "Starts a meeting now or schedules one, with its repeats, people and rules, within the organization's policy",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Something in the request is not valid; fields says what",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ]
+      }
+    },
+    "/api/v1/meetings/{id}": {
+      "get": {
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "One meeting",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "UUID"
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "Changes a meeting, all of its repeats or one of them",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Something in the request is not valid; fields says what",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "UUID"
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "Cancels a meeting, all of its repeats or one of them, and tells the people invited",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "UUID"
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ]
+      }
+    },
+    "/api/v1/meetings/{id}/respond": {
+      "post": {
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "Accepts, declines or answers perhaps",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Something in the request is not valid; fields says what",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "UUID"
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ]
+      }
+    },
+    "/api/v1/meetings/{id}/recording-space": {
+      "get": {
+        "tags": [
+          "History and recordings"
+        ],
+        "summary": "Where a recording would go: the organizer's Drive and the room left in it",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "UUID"
+          }
+        ]
+      }
+    },
+    "/api/v1/history": {
+      "get": {
+        "tags": [
+          "History and recordings"
+        ],
+        "summary": "Past meetings the person was in or hosted",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/{id}": {
+      "get": {
+        "tags": [
+          "History and recordings"
+        ],
+        "summary": "One past meeting; its hosts also get who attended and when",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "UUID"
+          }
+        ]
+      }
+    },
+    "/api/v1/sessions/{id}/chat": {
+      "get": {
+        "tags": [
+          "History and recordings"
+        ],
+        "summary": "The chat of a past meeting the person was in",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "UUID"
+          }
+        ]
+      }
+    },
+    "/api/v1/recordings": {
+      "get": {
+        "tags": [
+          "History and recordings"
+        ],
+        "summary": "Recordings the person may open",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recordings/{id}": {
+      "delete": {
+        "tags": [
+          "History and recordings"
+        ],
+        "summary": "Moves a recording to the trash of its owner's Drive",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "UUID"
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ]
+      }
+    },
+    "/api/v1/recordings/{id}/retry": {
+      "post": {
+        "tags": [
+          "History and recordings"
+        ],
+        "summary": "Tries again to save a recording into Drive",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden and cross_site, and the reasons the person may not use the app now: app_off, maintenance, no_access, suspended, deleted, unknown_person, unknown_app",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the person may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Something in the request is not valid; fields says what",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "UUID"
+          },
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Secure-riwaq_meet_session",
+        "description": "Opaque session cookie set by /auth/callback after signing in with Riwaq's sign-in service. HttpOnly; nothing is kept in browser storage."
+      }
+    },
+    "parameters": {
+      "RiwaqRequest": {
+        "name": "X-Riwaq-Request",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Any value. Together with a matching Origin header it shows that the request comes from Riwaq's own pages."
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "required": [
+          "status",
+          "title",
+          "code"
+        ],
+        "properties": {
+          "status": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "Stable, for programs"
+          },
+          "detail": {
+            "type": "string",
+            "description": "For people, in English"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Field name to problem code, when the code is \"invalid\""
+          }
+        }
+      }
+    }
+  }
+}

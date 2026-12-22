@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { isValidElement, useEffect, useRef, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { useI18n } from "@riwaq/i18n";
 import { IconButton } from "./button";
@@ -58,10 +58,12 @@ export function Tabs({ label, items, actions }: { label: string; items: { to: st
 
 /** Small parent link above a detail page's title. */
 export function PageTitle({ title, parent, badge }: { title: ReactNode; parent?: { to: string; label: string }; badge?: ReactNode }) {
+  // dir="auto" does not look inside a <bdi>, and would then cut an Arabic name at its beginning; the heading isolates it itself.
+  const name = isValidElement<{ children?: ReactNode }>(title) && title.type === "bdi" ? title.props.children : title;
   return (
     <div className="min-w-0">
       {parent && <Link to={parent.to} className="inline-flex items-center gap-6 text-caption text-muted hover:text-text">{parent.label}<Icon name="chevron-right" size={12} /></Link>}
-      <div className="flex min-w-0 items-center gap-12">{/* The name decides at which end it is cut off, the page on which side it stands. */}<h1 dir="auto" className="truncate text-page [html[dir=ltr]_&]:text-left [html[dir=rtl]_&]:text-right">{title}</h1>{badge}</div>
+      <div className="flex min-w-0 items-center gap-12">{/* The name decides at which end it is cut off, the page on which side it stands. */}<h1 dir="auto" className="truncate text-page [html[dir=ltr]_&]:text-left [html[dir=rtl]_&]:text-right">{name}</h1>{badge}</div>
     </div>
   );
 }

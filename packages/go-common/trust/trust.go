@@ -8,12 +8,14 @@ package trust
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -150,6 +152,16 @@ func (s *Store) Pool() *x509.CertPool {
 // TLS is a client configuration that verifies against Pool.
 func (s *Store) TLS(serverName string) *tls.Config {
 	return &tls.Config{ServerName: serverName, MinVersion: tls.VersionTLS12, RootCAs: s.Pool()}
+}
+
+// DialTLS connects as an http.Transport's DialTLSContext does, verifying against the authorities trusted at that
+// moment: one added in Admin counts without a restart.
+func (s *Store) DialTLS(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	return (&tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second}, Config: s.TLS(host)}).DialContext(ctx, network, addr)
 }
 
 func (s *Store) load() error {

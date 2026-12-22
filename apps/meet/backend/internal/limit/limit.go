@@ -24,11 +24,11 @@ type Rule struct {
 }
 
 var (
-	Lookup = Rule{"lookup", 60, time.Minute}     // meeting codes looked up, per address
-	Guest  = Rule{"guest", 10, 10 * time.Minute} // guest passes made, per address
-	Ticket = Rule{"ticket", 30, time.Minute}     // live connections opened, per person
-	Create = Rule{"create", 60, time.Hour}       // meetings created, per person
-	Probe  = Rule{"probe", 20, time.Minute}      // network measurements, per address
+	Lookup = Rule{"lookup", 120, time.Minute} // meeting codes looked up, per person, or per address for guests
+	Guest  = Rule{"guest", 60, time.Minute}   // guest passes made, per address: a whole company of guests may share one
+	Ticket = Rule{"ticket", 30, time.Minute}  // live connections opened, per person
+	Create = Rule{"create", 60, time.Hour}    // meetings created, per person
+	Probe  = Rule{"probe", 20, time.Minute}   // network measurements, per person
 )
 
 var ErrTooMany = httpx.E(http.StatusTooManyRequests, "rate_limited", "Too many attempts. Wait a minute and try again.")

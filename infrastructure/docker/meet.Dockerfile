@@ -27,10 +27,13 @@ COPY apps/drive/backend/go.mod apps/drive/backend/go.mod
 COPY services/agent/go.mod services/agent/go.mod
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     cd apps/meet/backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /meet ./cmd/meet
+# Where the recorder, a user of its own, leaves films and Meet takes them away: a new volume gets this owner and mode.
+RUN mkdir -p /volumes/recordings && chmod 1777 /volumes/recordings
 
 # No shell and no package manager. Root certificates and time zones (meetings are scheduled in them) are included.
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=server /meet /usr/local/bin/meet
+COPY --from=server --chown=65532:65532 /volumes/ /
 COPY --from=pages /pages-path /srv/meet/path
 COPY --from=pages /pages-domain /srv/meet/domain
 ENV STATIC_DIR=/srv/meet LISTEN=:8080

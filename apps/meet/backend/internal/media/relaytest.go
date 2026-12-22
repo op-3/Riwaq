@@ -14,6 +14,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"riwaq/common/trust"
 	"strings"
 	"sync"
 	"time"
@@ -60,6 +61,9 @@ var (
 	errRelayRefused = errors.New("the relay refused the credentials")
 	errRelayAnswer  = errors.New("the relay gave an error")
 )
+
+// Trusted are the organization's own certificate authorities, beside the public ones. Nil: the public ones only.
+var Trusted *trust.Store
 
 func relayError(err error) string {
 	var cert *tls.CertificateVerificationError
@@ -108,7 +112,7 @@ func askRelay(ctx context.Context, address, user, pass string) error {
 		_ = conn.SetDeadline(t)
 	}
 	if scheme == "turns" {
-		c := tls.Client(conn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+		c := tls.Client(conn, Trusted.TLS(host))
 		if err := c.HandshakeContext(ctx); err != nil {
 			return err
 		}

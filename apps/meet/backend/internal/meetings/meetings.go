@@ -176,9 +176,31 @@ func (s *Service) person(i db.Invitee) Person {
 	return p
 }
 
+// fill gives a new meeting what its creator did not choose: "Start a meeting now" asks for nothing but a title. It is
+// as open as the organization allows, guests wait, and everything the organization allows is on.
+func fill(in *Input, pol policy.Policy) {
+	if in.Access == "" {
+		for _, a := range []string{"invited_and_guests", "organization", "invited"} {
+			if pol.AccessAllowed(a) {
+				in.Access = a
+				break
+			}
+		}
+	}
+	if in.WaitingRoom == "" {
+		in.WaitingRoom = "guests"
+	}
+	if in.Settings == (Settings{}) {
+		in.Settings = Settings{Reactions: true, Record: true, Captions: true, Breakout: true}
+	}
+}
+
 // check validates an input against the organization's rules, for the person creating or changing the meeting.
 func (s *Service) check(in *Input, pol policy.Policy, media policy.Media, userID string, creating bool) error {
 	bad := map[string]string{}
+	if creating {
+		fill(in, pol)
+	}
 	in.Title = strings.TrimSpace(in.Title)
 	if in.Title == "" {
 		bad["title"] = "required"
@@ -222,6 +244,9 @@ func (s *Service) check(in *Input, pol policy.Policy, media policy.Media, userID
 	}
 	if !pol.AccessAllowed(in.Access) {
 		bad["access"] = "not_allowed"
+	}
+	if pol.OrgWaitingRoom == "always" { // the organization decided; there is nothing to choose
+		in.WaitingRoom = "everyone"
 	}
 	if !pol.WaitingRoomAllowed(in.WaitingRoom, in.Access) {
 		bad["waitingRoom"] = "not_allowed"

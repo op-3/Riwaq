@@ -314,6 +314,20 @@ func (r *Room) timeLimit(now time.Time) {
 	}
 }
 
+// Closing tells everybody when the meeting will be ended for a reason outside it, or, with the zero time, that it won't.
+func (r *Room) Closing(at time.Time) {
+	until := int64(0)
+	if !at.IsZero() {
+		until = at.UnixMilli()
+	}
+	r.broadcast("", out{T: "notice", Reason: "closing", Extra: until})
+	if r.bo != nil {
+		for _, c := range r.bo.children {
+			go c.Do(func(c *Room) { c.Closing(at) })
+		}
+	}
+}
+
 // Locked is whether hosts locked the meeting.
 func (r *Room) Locked() bool { return r.locked }
 

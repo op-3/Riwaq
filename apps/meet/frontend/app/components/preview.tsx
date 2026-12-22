@@ -45,7 +45,7 @@ export function Preview({ label, media, mirror = true, onToggle, onDevices, comp
       {media.cam && media.camOn ? <Video track={media.cam} mirror={mirror} /> : (
         <div className="flex size-full flex-col items-center justify-center gap-10 text-center">
           <Avatar name={label || "?"} size={compact ? 64 : 96} />
-          <p className="text-small text-muted">{media.camProblem ? t(`devices.cam_${media.camProblem}`) : t("devices.camOff")}</p>
+          <p className="text-small text-muted">{media.camProblem ? t(`devices.cam_${media.camProblem}`) : media.camOn ? t("devices.camOpening") : t("devices.camOff")}</p>
         </div>
       )}
       {label && <span className="absolute start-14 top-14 max-w-[60%] truncate rounded-pill bg-ink/70 px-10 py-4 text-caption text-on-dark"><bdi>{label}</bdi></span>}

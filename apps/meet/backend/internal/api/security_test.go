@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"riwaq/meet/internal/meetings"
 	"riwaq/meet/internal/policy"
 )
 
@@ -325,6 +326,57 @@ func TestSecurity(t *testing.T) {
 			t.Fatal(err)
 		}
 		host.write(map[string]any{"t": "leave"})
+	})
+
+	t.Run("turning Meet off warns the meetings that run, then ends them", func(t *testing.T) {
+		host := w.join(noura, code)
+		host.next("welcome")
+		state := func(s string) {
+			t.Helper()
+			w.feed.add("app", "meet", `{"id":"meet","state":"`+s+`","core":false,"url":"/meet/"}`)
+			if _, err := w.reader.Step(w.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.rooms.CheckAccess(w.ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		notice := func() float64 {
+			t.Helper()
+			for {
+				if m := host.next("notice"); m["reason"] == "closing" {
+					at, _ := m["x"].(float64)
+					return at
+				}
+			}
+		}
+		state("maintenance")
+		if left := time.Until(time.UnixMilli(int64(notice()))); left < 4*time.Minute || left > 5*time.Minute {
+			t.Errorf("the notice says %s", left)
+		}
+		// Nobody comes in, and those inside go on.
+		if a := w.send(omar, "POST", "/api/v1/join/"+code+"/ticket", nil); a.status != 403 && a.status != 503 {
+			t.Errorf("a ticket while off: %d", a.status)
+		}
+		host.write(map[string]any{"t": "chat", "text": "still going"})
+		host.next("chat")
+		// On again: nothing happens to them.
+		state("on")
+		if at := notice(); at != 0 {
+			t.Errorf("the notice was not taken back: %v", at)
+		}
+		state("off")
+		notice()
+		w.svc.Now = func() time.Time { return time.Now().Add(meetings.Notice + time.Second) }
+		defer func() { w.svc.Now = nil }()
+		if err := w.rooms.CheckAccess(w.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if why := host.closed(); why != "ended_by_admin" {
+			t.Errorf("after the notice: %q", why)
+		}
+		w.svc.Now = nil
+		state("on")
 	})
 
 	t.Run("the organization's encryption rule can't be avoided", func(t *testing.T) {

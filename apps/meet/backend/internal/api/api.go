@@ -227,12 +227,25 @@ func guestCookie(code string) string {
 
 func (s *Server) ip(r *http.Request) string { return limit.ClientIP(r, s.Proxies).String() }
 
-func (s *Server) door(w http.ResponseWriter, r *http.Request) error {
-	if err := s.Limits.Allow(r.Context(), limit.Lookup, s.ip(r)); err != nil {
-		return err
+// counted is whom a request is counted against: the person or the guest when known, otherwise the address. An office
+// has one address for everybody in it, and its people come to a meeting in the same minute.
+func (s *Server) counted(r *http.Request, v meetings.Visitor) string {
+	switch {
+	case v.UserID != nil:
+		return v.UserID.String()
+	case v.Guest != nil:
+		return "guest:" + v.Guest.ID.String()
 	}
+	return s.ip(r)
+}
+
+func (s *Server) door(w http.ResponseWriter, r *http.Request) error {
 	v, err := s.visitor(r)
 	if err != nil {
+		return err
+	}
+	// Guests are counted by address here: with a pass of its own to count against, each could guess codes anew.
+	if err := s.Limits.Allow(r.Context(), limit.Lookup, s.counted(r, meetings.Visitor{UserID: v.UserID})); err != nil {
 		return err
 	}
 	d, err := s.Meetings.Door(r.Context(), chi.URLParam(r, "code"), v)
@@ -275,14 +288,7 @@ func (s *Server) ticket(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	key := s.ip(r)
-	switch {
-	case v.UserID != nil:
-		key = v.UserID.String()
-	case v.Guest != nil:
-		key = "guest:" + v.Guest.ID.String()
-	}
-	if err := s.Limits.Allow(r.Context(), limit.Ticket, key); err != nil {
+	if err := s.Limits.Allow(r.Context(), limit.Ticket, s.counted(r, v)); err != nil {
 		return err
 	}
 	breakout := 0
@@ -322,11 +328,11 @@ func (s *Server) watchAgain(w http.ResponseWriter, r *http.Request) error {
 
 // probe lets someone who may come into the meeting measure their network to Meet.
 func (s *Server) probe(w http.ResponseWriter, r *http.Request) error {
-	if err := s.Limits.Allow(r.Context(), limit.Probe, s.ip(r)); err != nil {
-		return err
-	}
 	v, err := s.visitor(r)
 	if err != nil {
+		return err
+	}
+	if err := s.Limits.Allow(r.Context(), limit.Probe, s.counted(r, v)); err != nil {
 		return err
 	}
 	d, err := s.Meetings.Door(r.Context(), chi.URLParam(r, "code"), v)

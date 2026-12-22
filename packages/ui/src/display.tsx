@@ -117,11 +117,13 @@ export function Skeleton({ className }: { className?: string }) {
   return <span aria-hidden className={cx("skeleton block rounded-sm", className)} />;
 }
 
-export function StateMessage({ art, title, children, actions }: { art: string; title: string; children?: ReactNode; actions?: ReactNode }) {
+/** An illustration with a title. `page`: it is all the page says, so its title is the page's heading. */
+export function StateMessage({ art, title, children, actions, page }: { art: string; title: string; children?: ReactNode; actions?: ReactNode; page?: boolean }) {
+  const Title = page ? "h1" : "h2";
   return (
     <div className="flex flex-col items-center px-24 py-64 text-center">
       <img src={art} alt="" width={180} height={180} />
-      <h2 className="mt-28 text-section">{title}</h2>
+      <Title className="mt-28 text-section">{title}</Title>
       {children && <p className="mt-6 max-w-420 text-body text-muted">{children}</p>}
       {actions && <div className="mt-20 flex flex-wrap justify-center gap-10">{actions}</div>}
     </div>

@@ -56,7 +56,8 @@ RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_BACKEND_D
 FROM debian:13-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 ca-certificates \
  && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man \
- && useradd --system --uid 65532 --home-dir /nonexistent --shell /usr/sbin/nologin captions
+ && useradd --system --uid 65532 --home-dir /nonexistent --shell /usr/sbin/nologin captions \
+ && install -d -o 65532 -g 65532 -m 0750 /data
 COPY --from=engine /out/ /opt/whisper/
 COPY --from=llama /out/ /opt/llama/
 COPY --from=server /captions /usr/local/bin/captions
