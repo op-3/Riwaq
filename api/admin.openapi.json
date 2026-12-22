@@ -72,6 +72,9 @@
     },
     {
       "name": "Drive"
+    },
+    {
+      "name": "Meet"
     }
   ],
   "paths": {
@@ -12131,6 +12134,3209 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/meet/overview": {
+      "get": {
+        "operationId": "getMeetOverview",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Meetings now and lately, recordings and the state of Meet's services. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/settings": {
+      "get": {
+        "operationId": "getMeetSettings",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Meet's rules and media settings, with the address and network they were given. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/settings/policy": {
+      "put": {
+        "operationId": "putMeetSettingsPolicy",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Change the rules meetings follow: creating, guests, waiting room, recording, sharing, limits, encryption. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/settings/media": {
+      "put": {
+        "operationId": "putMeetSettingsMedia",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Change the media settings: connection modes, quality and relays. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/servers": {
+      "get": {
+        "operationId": "getMeetServers",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Media servers with their state and last measurements. Secrets are never returned. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postMeetServers",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Add a media server. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/servers/{id}": {
+      "put": {
+        "operationId": "putMeetServersId",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Change a media server. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteMeetServersId",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Remove a media server. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/meet/servers/{id}/state": {
+      "put": {
+        "operationId": "putMeetServersIdState",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Turn a media server on or off, drain it, or put it into maintenance. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/servers/{id}/test": {
+      "post": {
+        "operationId": "postMeetServersIdTest",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Test a media server's connection and credentials. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/meet/servers/{id}/activity": {
+      "get": {
+        "operationId": "getMeetServersIdActivity",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "A media server's last 24 hours: people, meetings, load and events. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/meet/balancing": {
+      "get": {
+        "operationId": "getMeetBalancing",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "How meetings are given to media servers, and the server groups. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putMeetBalancing",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Change how meetings are given to media servers. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/groups": {
+      "post": {
+        "operationId": "postMeetGroups",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Add a server group. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/groups/{id}": {
+      "put": {
+        "operationId": "putMeetGroupsId",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Change a server group. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteMeetGroupsId",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Remove a server group. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/meet/relays": {
+      "get": {
+        "operationId": "getMeetRelays",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Relays (TURN) with whether they have a secret. Secrets are never returned. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postMeetRelays",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Add a relay. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/relays/{id}": {
+      "put": {
+        "operationId": "putMeetRelaysId",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Change a relay. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteMeetRelaysId",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Remove a relay. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/meet/relays/{id}/test": {
+      "post": {
+        "operationId": "postMeetRelaysIdTest",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Test a relay with credentials made for the test. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/meet/live": {
+      "get": {
+        "operationId": "getMeetLive",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Meetings that are running. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/live/{id}": {
+      "get": {
+        "operationId": "getMeetLiveId",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "One running meeting: its people's connections, and what happened. Never what is said or shown. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/meet/live/{id}/end": {
+      "post": {
+        "operationId": "postMeetLiveIdEnd",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "End a running meeting for everyone. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/meet/recordings": {
+      "get": {
+        "operationId": "getMeetRecordings",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Recordings and where each one is. Never their contents. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/recordings/retry": {
+      "post": {
+        "operationId": "postMeetRecordingsRetry",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Try again to save every recording that failed. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ]
+      }
+    },
+    "/api/v1/meet/recordings/{id}/retry": {
+      "post": {
+        "operationId": "postMeetRecordingsIdRetry",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Try again to save one recording. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/meet/recordings/{id}/delete": {
+      "post": {
+        "operationId": "postMeetRecordingsIdDelete",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Move a recording to its owner's trash in Drive, with a reason; the owner is told. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/reports": {
+      "get": {
+        "operationId": "getMeetReports",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Meetings, attendance, usage and connection quality of a period, by department if asked. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "department",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/meet/captions": {
+      "get": {
+        "operationId": "getMeetCaptions",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "The captions service: models, engine and use. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/captions/settings": {
+      "put": {
+        "operationId": "putMeetCaptionsSettings",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Change the captions service's settings. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/captions/models/{id}": {
+      "post": {
+        "operationId": "postMeetCaptionsModelsId",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Install a captions model on the server. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteMeetCaptionsModelsId",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Remove a captions model. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/meet/supervision": {
+      "get": {
+        "operationId": "getMeetSupervision",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Supervised viewing: its limits and who has the supervisor role",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putMeetSupervision",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Change supervised viewing's limits, or turn it on or off. Needs roles, change, for the organization",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/watches": {
+      "get": {
+        "operationId": "getMeetWatches",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Requests to watch meetings and what became of them, for supervisors and readers of the audit log",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/live/{id}/watches": {
+      "post": {
+        "operationId": "postMeetLiveIdWatches",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Ask to watch a running meeting, with a reason. Another supervisor decides",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/watches/{id}/decision": {
+      "post": {
+        "operationId": "postMeetWatchesIdDecision",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Approve or deny another supervisor's request",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/watches/{id}/start": {
+      "post": {
+        "operationId": "postMeetWatchesIdStart",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Start watching after an approval. Returns an address that works once; everyone in the meeting is told",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/meet/watches/{id}/stop": {
+      "post": {
+        "operationId": "postMeetWatchesIdStop",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "Take back a request, or end watching",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state does not allow it; the code says why",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input; \"fields\" names each field and its problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RiwaqRequest"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/meet/reports/export": {
+      "get": {
+        "operationId": "getMeetReportsExport",
+        "tags": [
+          "Meet"
+        ],
+        "summary": "A period's meetings as a CSV file, with who was in each and when if attendance is yes. Recorded in the audit log. 409 meet_absent when Meet is not installed",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Done",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted. Codes include forbidden, fresh_signin_required, network_not_allowed, blocked_address, cross_site",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside what the reader may see",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "department",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attendance",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     }
   },

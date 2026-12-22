@@ -11,6 +11,7 @@ import type { LocalMedia } from "../lib/devices";
 import { AnnouncementCard, AssignBoard, BreakoutPanel, BreakoutPill, CreateBreakouts, InBreakout, RoomsOpen, roomName, type Announcement, type Breakouts, type Plan } from "./breakout";
 import { ChatPanel, FloatingReactions, HostControls, PollsPanel, ReactionBar, useCollab, type Rules } from "./collab";
 import { DeviceDialog, Preview, Video } from "./preview";
+import { WatchedCard, WatchedPill, type Watched } from "./watching";
 import { RecordedNotice, RecordingPill, RecordingProblem, StartRecording, StopRecording, isProblem, mayRecord, type RecordingState } from "./recording";
 import { CaptionBar, CaptionSettings, CaptionsChip, CaptionsWarning, noCaptions, useCaptionLines, useCaptionLook, useSpeech, type CaptionsState } from "./captions";
 
@@ -63,6 +64,9 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   const [recProblem, setRecProblem] = useState<string | null>(null);
   const recAsked = useRef(false);
   const recNow = useRef(rec);
+  // A supervisor who watches: said as long as they do; the explanation can be closed.
+  const [watched, setWatched] = useState<Watched | null>(null);
+  const [watchCard, setWatchCard] = useState(false);
   // Live captions: the room's state for this page, the text on screen, how it looks, and what went wrong.
   const [caps, setCaps] = useState<CaptionsState>(noCaptions);
   const capsNow = useRef(caps);
@@ -117,10 +121,17 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
         // Joining while the meeting is recorded: told before anything else.
         const x = (m.x as { recording?: RecordingState } | undefined)?.recording;
         if (x) { recNow.current = x; setRec(x); if (x.state) setRecNotice({ by: x.by }); }
+        const w = (m.x as { watched?: Watched } | undefined)?.watched ?? null;
+        setWatched((was) => { if (w && !was) setWatchCard(true); return w; });
         const c = (m.x as { captions?: CaptionsState } | undefined)?.captions;
         if (c) captionsChanged(c);
         return;
       }
+      case "watched":
+        setWatched((m.x as Watched | undefined) ?? null);
+        setWatchCard(!!m.x);
+        if (!m.x && m.from) toast({ tone: "info", text: t("watch.stopped", { name: m.from }) });
+        return;
       case "captions": captionsChanged(m.x as CaptionsState); return;
       case "caption": {
         const x = m.x as { seq: number; text: string; final: boolean };
@@ -293,14 +304,15 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
   };
   return (
     <div className="flex h-dvh flex-col bg-ink text-on-dark">
-      <TopBar door={door} s={s} locked={locked}
-        pill={<><RecordingPill rec={rec} />{caps.on && where === 0 && <CaptionsChip />}{bo && (where ? <BreakoutPill label={roomName(t, { n: where, name: here?.name })} closes={bo.closes} /> : runs && <BreakoutPill label={t("breakout.title")} closes={bo.closes} />)}</>} />
+      <TopBar e2ee={!!door.e2ee} s={s} locked={locked}
+        pill={<>{watched && <WatchedPill by={watched} />}<RecordingPill rec={rec} />{caps.on && where === 0 && <CaptionsChip />}{bo && (where ? <BreakoutPill label={roomName(t, { n: where, name: here?.name })} closes={bo.closes} /> : runs && <BreakoutPill label={t("breakout.title")} closes={bo.closes} />)}</>} />
       <Banners s={s} notice={notice} />
       <div className="flex min-h-0 flex-1 gap-12 px-12">
         <div className="relative flex min-w-0 flex-1">
           <Stage s={s} media={media} mirror={mirror} screen={screen} speakerId={media.speakerId} />
           <FloatingReactions list={collab.floating} />
           <div className="pointer-events-none absolute inset-x-0 top-8 z-10 flex flex-col items-center gap-8 px-8 [&>*]:pointer-events-auto">
+            {watched && watchCard && <WatchedCard by={watched} onClose={() => setWatchCard(false)} />}
             {recProblem && <RecordingProblem reason={recProblem} onClose={() => setRecProblem(null)} onRetry={recordable && !rec.state ? () => setRecDialog("start") : undefined} />}
             {where > 0 && <InBreakout name={roomName(t, { n: where, name: here?.name })} mayReturn={!!bo?.canReturn || runs}
               onHelp={() => send({ t: "help" })} onBack={() => backToMain(false)} />}
@@ -390,7 +402,7 @@ function WaitingScreen({ door, mirror, reason, media, onToggle, onDevices, onCan
   );
 }
 
-function TopBar({ door, s, locked, pill }: { door: Door; s: EngineState; locked: boolean; pill?: ReactNode }) {
+export function TopBar({ e2ee, s, locked, pill }: { e2ee: boolean; s: EngineState; locked: boolean; pill?: ReactNode }) {
   const { t } = useI18n();
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, []);
@@ -400,7 +412,7 @@ function TopBar({ door, s, locked, pill }: { door: Door; s: EngineState; locked:
   return (
     <header className="flex h-56 shrink-0 items-center justify-between px-24 text-small">
       <div className="flex items-center gap-16">
-        {door.e2ee && <span className="flex items-center gap-6 rounded-pill bg-lav px-12 py-4 text-ink"><Icon name="lock" size={14} />{t("room.encrypted")}</span>}
+        {e2ee && <span className="flex items-center gap-6 rounded-pill bg-lav px-12 py-4 text-ink"><Icon name="lock" size={14} />{t("room.encrypted")}</span>}
         {locked && <span className="flex items-center gap-6"><Icon name="lock" size={16} />{t("room.locked")}</span>}
         {pill}
       </div>
@@ -430,12 +442,12 @@ function Banners({ s, notice }: { s: EngineState; notice: { until: number } | nu
 type Tile = { id: string; name: string; peer?: PeerView; cam?: MediaStreamTrack | null; self?: boolean; speaking?: number };
 
 /** Everyone's video: a presentation fills the stage when someone shares a screen, with people beside it. */
-function Stage({ s, media, mirror, screen, speakerId }: { s: EngineState; media: LocalMedia; mirror: boolean; screen: MediaStreamTrack | null; speakerId: string }) {
+export function Stage({ s, media, mirror, screen, speakerId, watching }: { watching?: boolean; s: EngineState; media: LocalMedia; mirror: boolean; screen: MediaStreamTrack | null; speakerId: string }) {
   const { t } = useI18n();
   const tiles: Tile[] = useMemo(() => [
     ...s.peers.map((p) => ({ id: p.id, name: p.name, peer: p, cam: s.tracks[p.id]?.cam, speaking: s.speaking[p.id] })),
-    { id: "self", name: t("room.you"), self: true, cam: media.camOn ? media.cam : null, speaking: 0 },
-  ], [s.peers, s.tracks, s.speaking, media.cam, media.camOn, t]);
+    ...(watching ? [] : [{ id: "self", name: t("room.you"), self: true, cam: media.camOn ? media.cam : null, speaking: 0 }]),
+  ], [watching, s.peers, s.tracks, s.speaking, media.cam, media.camOn, t]);
   const shared = s.peers.find((p) => s.tracks[p.id]?.screen);
   const presenting = shared ? { name: shared.name, track: s.tracks[shared.id]!.screen! } : screen ? { name: t("room.you"), track: screen } : null;
   const n = tiles.length;

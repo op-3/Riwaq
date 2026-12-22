@@ -292,6 +292,25 @@ type MailDelivery struct {
 	Calendar       string     `json:"calendar"`
 }
 
+type MeetWatch struct {
+	ID            uuid.UUID  `json:"id"`
+	MeetingID     uuid.UUID  `json:"meetingId"`
+	Title         string     `json:"title"`
+	Organizer     string     `json:"organizer"`
+	RequestedBy   uuid.UUID  `json:"requestedBy"`
+	RequestedName string     `json:"requestedName"`
+	Reason        string     `json:"reason"`
+	Minutes       int16      `json:"minutes"`
+	State         string     `json:"state"`
+	DecidedBy     *uuid.UUID `json:"decidedBy"`
+	DecidedName   string     `json:"decidedName"`
+	Decision      string     `json:"decision"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	DecidedAt     *time.Time `json:"decidedAt"`
+	StartedAt     *time.Time `json:"startedAt"`
+	EndedAt       *time.Time `json:"endedAt"`
+}
+
 type MirroredGroup struct {
 	GroupID    uuid.UUID `json:"groupId"`
 	KeycloakID string    `json:"keycloakId"`

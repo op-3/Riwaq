@@ -14,6 +14,7 @@ import (
 type RelayServer struct {
 	URLs   []string // stun:host:3478, turn:host:3478?transport=udp, turn:host:3478?transport=tcp, turns:host:5349?transport=tcp
 	Secret string   // the shared secret for time-limited credentials (coturn's use-auth-secret); empty for STUN only
+	Own    bool     // installed with Meet, not one an administrator added
 }
 
 // Relays issues credentials that work for a limited time, so a credential copied out of a page stops working

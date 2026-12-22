@@ -88,6 +88,7 @@ func (r *Room) caption(p *Peer, m *In) bool {
 				r.setCaptionLang(ls[0]) // the language chosen is not recognized here (any more)
 			}
 			r.captionViewer(p.ID, true)
+			r.uses("captions")
 		}
 		return true
 	case "caption_lang":

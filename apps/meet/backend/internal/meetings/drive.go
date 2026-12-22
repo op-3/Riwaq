@@ -179,3 +179,23 @@ func (d *Drive) Trash(ctx context.Context, owner, item uuid.UUID) error {
 	}
 	return err
 }
+
+// Alive reports whether Drive's private listener answers.
+func (d *Drive) Alive(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(d.URL, "/")+"/healthz", nil)
+	if err != nil {
+		return false
+	}
+	c := d.HTTP
+	if c == nil {
+		c = http.DefaultClient
+	}
+	res, err := c.Do(req)
+	if err != nil {
+		return false
+	}
+	res.Body.Close()
+	return res.StatusCode == http.StatusOK
+}

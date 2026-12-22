@@ -1,4 +1,5 @@
 -- +goose Up
+-- riwaq:reversible
 -- Email that products hand to Admin to send (Meet's invitations): with an HTML part and a calendar invitation, and
 -- a reference from the product so that a message handed over twice is sent once.
 ALTER TABLE mail_deliveries

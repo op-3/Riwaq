@@ -3,6 +3,7 @@ import { index, layout, route, type RouteConfig } from "@react-router/dev/routes
 export default [
   // A meeting's own address: open to people who have not signed in (guests), so outside Meet's pages.
   route(":code", "routes/join.tsx", { id: "join" }),
+  route("watch", "routes/watch.tsx"),
   layout("routes/layout.tsx", [
     index("routes/home.tsx"),
     route("upcoming", "routes/upcoming.tsx"),

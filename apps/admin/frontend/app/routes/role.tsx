@@ -10,7 +10,7 @@ import { useCan } from "../lib/me";
 import { useAction } from "../lib/use-action";
 import type { Route } from "./+types/role";
 
-const AREAS = ["organization", "people", "groups", "roles", "signin", "security", "apps", "drive", "monitoring", "logs", "audit", "updates", "agent", "backup", "settings"] as const;
+const AREAS = ["organization", "people", "groups", "roles", "signin", "security", "apps", "drive", "meet", "monitoring", "logs", "audit", "updates", "agent", "backup", "settings"] as const;
 const ACTIONS: Action[] = ["view", "change", "create", "delete"];
 type Scope = "all" | "department";
 type Matrix = Record<string, Scope | undefined>; // "people.view" to its reach

@@ -2,6 +2,7 @@ package meetings
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -435,4 +436,40 @@ func (s *Service) Deliver(ctx context.Context, a *AuditSender, m *MailSender) {
 		case <-t.C:
 		}
 	}
+}
+
+// tellOwner writes to the organizer whose recording an administrator deleted, with the reason they gave.
+func (s *Service) tellOwner(ctx context.Context, r db.Recording, reason string) error {
+	p, ok := s.Directory.Person(r.OwnerID.String())
+	if !ok || p.Email == "" || p.Status != "active" {
+		return nil
+	}
+	org := s.Directory.Organization()
+	l := letter{Lang: "en", Dir: "ltr", Brand: "Riwaq Meet", Heading: "An administrator deleted a recording of your meeting", Title: r.Title,
+		AgendaLabel: "Reason", Agenda: reason, Footer: fmt.Sprintf("If it was in Drive, it is in your trash there until the trash is emptied. Sent by Riwaq for %s.", org.NameEn)}
+	w := en
+	if cmp.Or(p.Lang, org.DefaultLang) == "ar" {
+		w = ar
+		l = letter{Lang: "ar", Dir: "rtl", Brand: "اجتماعات رِواق", Heading: "حذف مسؤول تسجيلًا لاجتماعك", Title: r.Title,
+			AgendaLabel: "السبب", Agenda: reason, Footer: fmt.Sprintf("إن كان في درايف فهو في سلة المحذوفات لديك حتى تُفرَّغ. أرسلته رِواق لصالح %s.", cmp.Or(org.NameAr, org.NameEn))}
+	}
+	l.When = when(w, r.StartedAt.In(s.zone()), max(1, int(recordedFor(r).Minutes())))
+	var html bytes.Buffer
+	if err := page.Execute(&html, l); err != nil {
+		return err
+	}
+	text := l.Heading + "\n\n" + l.Title + "\n" + l.When + "\n\n" + l.AgendaLabel + ": " + reason + "\n\n" + l.Footer + "\n"
+	return s.q().QueueMail(ctx, db.QueueMailParams{Ref: "recording:" + r.ID.String(), Kind: "recording_deleted", MeetingID: &r.MeetingID, ToUser: &r.OwnerID,
+		ToAddress: p.Email, Lang: l.Lang, Subject: l.Heading + ": " + r.Title, Body: text, Html: html.String()})
+}
+
+// recordedFor is how long a recording is, as far as it is known.
+func recordedFor(r db.Recording) time.Duration {
+	if r.DurationMs != nil {
+		return time.Duration(*r.DurationMs) * time.Millisecond
+	}
+	if r.EndedAt != nil {
+		return r.EndedAt.Sub(r.StartedAt)
+	}
+	return 0
 }

@@ -25,6 +25,8 @@ func main() {
 	static := flag.String("static", "", "the test page's directory")
 	lkURL := flag.String("livekit-url", "", "media server address for pages (ws://…); empty: no server mode")
 	lkAPI := flag.String("livekit-api", "", "media server API (http://…)")
+	lkMetrics := flag.String("livekit-metrics", "", "where the media server's own figures are read; empty: they are not")
+	second := flag.String("second", "", "a second, independent media server with the same key: url,api,figures")
 	key, secret := flag.String("key", "", "media server API key"), flag.String("secret", "", "media server API secret")
 	turn := flag.String("turn", "", "relay addresses, comma separated (stun:…, turn:…)")
 	turnSecret := flag.String("turn-secret", "", "relay shared secret")
@@ -33,7 +35,13 @@ func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	place := media.NewPlacement()
 	if *lkURL != "" {
-		place.Set([]media.NodeConfig{{Server: media.Server{ID: "local", URL: *lkURL, API: *lkAPI, Key: *key, Secret: *secret}, Name: "local", MaxPeople: 1000, State: media.Active}})
+		cfgs := []media.NodeConfig{{Server: media.Server{ID: "local", URL: *lkURL, API: *lkAPI, Key: *key, Secret: *secret}, Name: "local", Priority: 1, MaxPeople: 1000, State: media.Active, Metrics: *lkMetrics}}
+		if p := strings.Split(*second, ","); len(p) == 3 {
+			cfgs = append(cfgs, media.NodeConfig{Server: media.Server{ID: "second", URL: p[0], API: p[1], Key: *key, Secret: *secret}, Name: "second", Priority: 2, MaxPeople: 1000, State: media.Active, Metrics: p[2]})
+		}
+		place.Set(cfgs)
+		place.Choose(media.Fixed, nil) // the first one while it can: a scenario knows where its meeting is
+		place.Tell = func(h media.Happened) { log.Info("server", "id", h.Server, "what", h.Kind, "meetings", h.Meetings) }
 	}
 	b := &bench{rooms: map[string]*live.Room{}, place: place, log: log, recordings: *recordings, egress: map[string]string{}}
 	place.Moved = func(rooms []string) {
@@ -43,7 +51,9 @@ func main() {
 			}
 		}
 	}
-	go place.Watch(contextBackground(), 2*time.Second)
+	// As often as Meet does, so that what a scenario measures is what people get.
+	go place.Watch(contextBackground(), 5*time.Second)
+	go place.WatchUsage(contextBackground(), 5*time.Second)
 	var servers []media.RelayServer
 	if *turn != "" {
 		servers = append(servers, media.RelayServer{URLs: strings.Split(*turn, ","), Secret: *turnSecret})
@@ -57,6 +67,15 @@ func main() {
 	mux.HandleFunc("POST /rooms/{room}/needs", b.needs)
 	mux.HandleFunc("POST /rooms/{room}/record", b.record)
 	mux.HandleFunc("GET /rooms/{room}/record", b.recordState)
+	mux.HandleFunc("GET /servers", b.servers)
+	mux.HandleFunc("POST /servers/{id}/state", b.state)
+	mux.HandleFunc("GET /relays/test", func(w http.ResponseWriter, r *http.Request) {
+		out := []media.RelayResult{}
+		for _, s := range servers {
+			out = append(out, s.Test(r.Context())...)
+		}
+		writeJSON(w, out)
+	})
 	if *static != "" {
 		mux.Handle("/", http.FileServer(http.Dir(*static)))
 	}
@@ -264,6 +283,34 @@ func (b *bench) recordState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, info)
+}
+
+// servers: every media server as Meet sees it.
+func (b *bench) servers(w http.ResponseWriter, _ *http.Request) {
+	type server struct {
+		ID     string       `json:"id"`
+		State  string       `json:"state"`
+		Health media.Health `json:"health"`
+		Rooms  []string     `json:"rooms"`
+	}
+	out := []server{}
+	for _, s := range b.place.Snapshot() {
+		out = append(out, server{s.Config.ID, s.Config.State, s.Health, s.Rooms})
+	}
+	writeJSON(w, out)
+}
+
+// state: POST /servers/second/state?to=draining — what an administrator sets.
+func (b *bench) state(w http.ResponseWriter, r *http.Request) {
+	var cfgs []media.NodeConfig
+	for _, s := range b.place.Snapshot() {
+		if s.Config.ID == r.PathValue("id") {
+			s.Config.State = r.URL.Query().Get("to")
+		}
+		cfgs = append(cfgs, s.Config)
+	}
+	b.place.Set(cfgs)
+	b.servers(w, r)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

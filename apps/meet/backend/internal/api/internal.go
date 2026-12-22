@@ -26,8 +26,8 @@ import (
 // Internal is what Admin's Meet pages call, on the private network, with the directory secret: the organization's
 // rules for meetings and media, the media servers and relays, and the meetings running now. Admin decides which
 // administrators may do this and records what they did; Meet checks the values.
-func Internal(svc *meetings.Service, place *media.Placement, box *seal.Box, secret string, reload func(context.Context) error) http.Handler {
-	in := &internal{svc: svc, place: place, box: box, reload: reload}
+func Internal(svc *meetings.Service, place *media.Placement, relays *media.LiveRelays, box *seal.Box, secret string, reload func(context.Context) error) http.Handler {
+	in := &internal{svc: svc, place: place, own: relays, box: box, reload: reload}
 	r := chi.NewRouter()
 	r.Use(httpx.Base)
 	r.NotFound(httpx.Handler(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound }))
@@ -58,9 +58,11 @@ func Internal(svc *meetings.Service, place *media.Placement, box *seal.Box, secr
 		r.Get("/relays", httpx.Handler(in.relays))
 		r.Post("/relays", httpx.Handler(in.saveRelay))
 		r.Put("/relays/{id}", httpx.Handler(in.saveRelay))
+		r.Post("/relays/{id}/test", httpx.Handler(in.testRelay))
 		r.Delete("/relays/{id}", httpx.Handler(in.deleteRelay))
 		r.Get("/live", httpx.Handler(in.live))
 		r.Post("/live/{id}/end", httpx.Handler(in.end))
+		in.monitoring(r)
 		r.Get("/captions", httpx.Handler(in.captions(http.MethodGet, func(*http.Request) string { return "/v1/status" })))
 		r.Put("/captions/settings", httpx.Handler(in.captions(http.MethodPut, func(*http.Request) string { return "/v1/settings" })))
 		r.Post("/captions/models/{id}", httpx.Handler(in.captions(http.MethodPost, modelPath)))
@@ -72,6 +74,7 @@ func Internal(svc *meetings.Service, place *media.Placement, box *seal.Box, secr
 type internal struct {
 	svc    *meetings.Service
 	place  *media.Placement
+	own    *media.LiveRelays
 	box    *seal.Box
 	reload func(context.Context) error
 }
@@ -158,20 +161,22 @@ func (in *internal) saveMedia(w http.ResponseWriter, r *http.Request) error {
 
 // serverView is a media server as Admin shows it: never its secret.
 type serverView struct {
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	URL       string          `json:"url"`
-	APIURL    string          `json:"apiUrl"`
-	APIKey    string          `json:"apiKey"`
-	Group     string          `json:"group"`
-	Priority  int             `json:"priority"`
-	MaxPeople int             `json:"maxPeople"`
-	State     string          `json:"state"`
-	Builtin   bool            `json:"builtin"`
-	Health    *media.Health   `json:"health,omitempty"`
-	Rooms     int             `json:"rooms"`
-	TestedAt  *time.Time      `json:"testedAt,omitempty"`
-	Test      json.RawMessage `json:"test,omitempty"`
+	ID         string          `json:"id"`
+	Name       string          `json:"name"`
+	URL        string          `json:"url"`
+	APIURL     string          `json:"apiUrl"`
+	APIKey     string          `json:"apiKey"`
+	Group      string          `json:"group"`
+	Priority   int             `json:"priority"`
+	MaxPeople  int             `json:"maxPeople"`
+	State      string          `json:"state"`
+	MetricsURL string          `json:"metricsUrl"`
+	Records    bool            `json:"records"`
+	Builtin    bool            `json:"builtin"`
+	Health     *media.Health   `json:"health,omitempty"`
+	Rooms      int             `json:"rooms"`
+	TestedAt   *time.Time      `json:"testedAt,omitempty"`
+	Test       json.RawMessage `json:"test,omitempty"`
 }
 
 func (in *internal) servers(w http.ResponseWriter, r *http.Request) error {
@@ -186,11 +191,11 @@ func (in *internal) servers(w http.ResponseWriter, r *http.Request) error {
 	out := []serverView{}
 	if b, ok := snap["builtin"]; ok {
 		out = append(out, serverView{ID: "builtin", Name: b.Config.Name, URL: b.Config.URL, APIURL: b.Config.API, Group: b.Config.Group,
-			Priority: b.Config.Priority, MaxPeople: b.Config.MaxPeople, State: b.Config.State, Builtin: true, Health: &b.Health, Rooms: len(b.Rooms)})
+			Priority: b.Config.Priority, MaxPeople: b.Config.MaxPeople, State: b.Config.State, MetricsURL: b.Config.Metrics, Records: b.Config.Records, Builtin: true, Health: &b.Health, Rooms: len(b.Rooms)})
 	}
 	for _, s := range rows {
 		v := serverView{ID: s.ID.String(), Name: s.Name, URL: s.Url, APIURL: s.ApiUrl, APIKey: s.ApiKey, Group: s.Grp, Priority: int(s.Priority),
-			MaxPeople: int(s.MaxPeople), State: s.State, TestedAt: s.TestedAt, Test: s.Test}
+			MaxPeople: int(s.MaxPeople), State: s.State, MetricsURL: s.MetricsUrl, TestedAt: s.TestedAt, Test: s.Test}
 		if n, ok := snap[v.ID]; ok {
 			v.Health, v.Rooms = &n.Health, len(n.Rooms)
 		}
@@ -201,14 +206,15 @@ func (in *internal) servers(w http.ResponseWriter, r *http.Request) error {
 }
 
 type serverIn struct {
-	Name      string `json:"name"`
-	URL       string `json:"url"`
-	APIURL    string `json:"apiUrl"`
-	APIKey    string `json:"apiKey"`
-	APISecret string `json:"apiSecret"` // empty when changing: keep the one stored
-	Group     string `json:"group"`
-	Priority  int    `json:"priority"`
-	MaxPeople int    `json:"maxPeople"`
+	Name       string `json:"name"`
+	URL        string `json:"url"`
+	APIURL     string `json:"apiUrl"`
+	APIKey     string `json:"apiKey"`
+	APISecret  string `json:"apiSecret"` // empty when changing: keep the one stored
+	Group      string `json:"group"`
+	Priority   int    `json:"priority"`
+	MaxPeople  int    `json:"maxPeople"`
+	MetricsURL string `json:"metricsUrl"` // empty: its processor, memory and traffic are not measured
 }
 
 func address(v string, schemes ...string) bool {
@@ -229,13 +235,16 @@ func (s *serverIn) problems(creating bool) map[string]string {
 	if !address(s.APIURL, "http", "https") {
 		bad["apiUrl"] = "invalid"
 	}
+	if s.MetricsURL != "" && !address(s.MetricsURL, "http", "https") {
+		bad["metricsUrl"] = "invalid"
+	}
 	if s.APIKey == "" || len(s.APIKey) > 200 {
 		bad["apiKey"] = "required"
 	}
 	if creating && len(s.APISecret) < 32 || len(s.APISecret) > 500 || !creating && s.APISecret != "" && len(s.APISecret) < 32 {
 		bad["apiSecret"] = "too_short"
 	}
-	if len(s.Group) > 80 {
+	if len([]rune(s.Group)) > 60 {
 		bad["group"] = "too_long"
 	}
 	if s.Priority < 0 || s.Priority > 1000 {
@@ -253,6 +262,9 @@ func (in *internal) saveServer(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	idText := chi.URLParam(r, "id")
+	if idText == meetings.BuiltinID {
+		return in.saveBuiltin(w, r, s)
+	}
 	creating := idText == ""
 	if bad := s.problems(creating); len(bad) > 0 {
 		return httpx.Invalid(bad)
@@ -264,7 +276,7 @@ func (in *internal) saveServer(w http.ResponseWriter, r *http.Request) error {
 	if creating {
 		row, err = q.CreateServer(ctx, db.CreateServerParams{ID: uuid.New(), Name: s.Name, Url: s.URL, ApiUrl: s.APIURL, ApiKey: s.APIKey,
 			ApiSecret: in.box.Seal([]byte(s.APISecret), media.ServerSecret), Grp: s.Group, Priority: int32(s.Priority),
-			MaxPeople: int32(s.MaxPeople), State: media.Active})
+			MaxPeople: int32(s.MaxPeople), State: media.Active, MetricsUrl: s.MetricsURL})
 	} else {
 		id, perr := uuid.Parse(idText)
 		if perr != nil {
@@ -281,10 +293,10 @@ func (in *internal) saveServer(w http.ResponseWriter, r *http.Request) error {
 			sealed = in.box.Seal([]byte(s.APISecret), media.ServerSecret)
 		}
 		row, err = q.UpdateServer(ctx, db.UpdateServerParams{ID: id, Name: s.Name, Url: s.URL, ApiUrl: s.APIURL, ApiKey: s.APIKey,
-			ApiSecret: sealed, Grp: s.Group, Priority: int32(s.Priority), MaxPeople: int32(s.MaxPeople)})
+			ApiSecret: sealed, Grp: s.Group, Priority: int32(s.Priority), MaxPeople: int32(s.MaxPeople), MetricsUrl: s.MetricsURL})
 	}
 	if err != nil {
-		return err
+		return taken(err)
 	}
 	if err := in.reload(ctx); err != nil {
 		return err
@@ -295,6 +307,47 @@ func (in *internal) saveServer(w http.ResponseWriter, r *http.Request) error {
 	}
 	httpx.JSON(w, status, map[string]string{"id": row.ID.String()})
 	return nil
+}
+
+// saveBuiltin changes what may be changed of the server installed with Meet: its group, priority and limit.
+func (in *internal) saveBuiltin(w http.ResponseWriter, r *http.Request, s serverIn) error {
+	bad := s.problems(false)
+	for k := range bad {
+		if k != "group" && k != "priority" && k != "maxPeople" {
+			delete(bad, k)
+		}
+	}
+	if s.MaxPeople < 1 {
+		bad["maxPeople"] = "invalid"
+	}
+	if len(bad) > 0 {
+		return httpx.Invalid(bad)
+	}
+	if err := in.changeBuiltin(r, func(b *meetings.BuiltinServer) { b.Group, b.Priority, b.MaxPeople = s.Group, s.Priority, s.MaxPeople }); err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"id": meetings.BuiltinID})
+	return nil
+}
+
+func (in *internal) changeBuiltin(r *http.Request, change func(*meetings.BuiltinServer)) error {
+	if _, _, ok := in.place.ServerByID(meetings.BuiltinID); !ok {
+		return httpx.ErrNotFound
+	}
+	q := db.New(in.svc.Pool)
+	b, err := meetings.Builtin(r.Context(), q)
+	if err != nil {
+		return err
+	}
+	change(&b)
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return err
+	}
+	if err := q.PutSetting(r.Context(), db.PutSettingParams{Key: meetings.BuiltinID, Data: raw}); err != nil {
+		return err
+	}
+	return in.reload(r.Context())
 }
 
 func (in *internal) serverID(r *http.Request) (uuid.UUID, error) {
@@ -308,10 +361,6 @@ func (in *internal) serverID(r *http.Request) (uuid.UUID, error) {
 // serverState drains a server (no new meetings, running ones stay), puts it in maintenance (its meetings move now),
 // disables it, or makes it active again.
 func (in *internal) serverState(w http.ResponseWriter, r *http.Request) error {
-	id, err := in.serverID(r)
-	if err != nil {
-		return err
-	}
 	var s struct {
 		State string `json:"state"`
 	}
@@ -321,9 +370,27 @@ func (in *internal) serverState(w http.ResponseWriter, r *http.Request) error {
 	if !slices.Contains([]string{media.Active, media.Draining, media.Maintenance, media.Disabled}, s.State) {
 		return httpx.Invalid(map[string]string{"state": "invalid"})
 	}
-	if _, err := db.New(in.svc.Pool).SetServerState(r.Context(), db.SetServerStateParams{ID: id, State: s.State}); errors.Is(err, pgx.ErrNoRows) {
+	if chi.URLParam(r, "id") == meetings.BuiltinID {
+		if err := in.changeBuiltin(r, func(b *meetings.BuiltinServer) { b.State = s.State }); err != nil {
+			return err
+		}
+		if err := in.serverHappened(r, meetings.BuiltinID, "", s.State); err != nil {
+			return err
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}
+	id, err := in.serverID(r)
+	if err != nil {
+		return err
+	}
+	row, err := db.New(in.svc.Pool).SetServerState(r.Context(), db.SetServerStateParams{ID: id, State: s.State})
+	if errors.Is(err, pgx.ErrNoRows) {
 		return httpx.ErrNotFound
 	} else if err != nil {
+		return err
+	}
+	if err := in.serverHappened(r, id.String(), row.Name, s.State); err != nil {
 		return err
 	}
 	if err := in.reload(r.Context()); err != nil {
@@ -335,6 +402,15 @@ func (in *internal) serverState(w http.ResponseWriter, r *http.Request) error {
 
 // testServer checks that Meet reaches the server with its key: the result is what it saw, kept with the server.
 func (in *internal) testServer(w http.ResponseWriter, r *http.Request) error {
+	if chi.URLParam(r, "id") == meetings.BuiltinID {
+		srv, _, ok := in.place.ServerByID(meetings.BuiltinID)
+		if !ok {
+			return httpx.ErrNotFound
+		}
+		srv.HTTP = &http.Client{Timeout: 10 * time.Second}
+		httpx.JSON(w, http.StatusOK, pingServer(r.Context(), srv))
+		return nil
+	}
 	id, err := in.serverID(r)
 	if err != nil {
 		return err
@@ -352,21 +428,23 @@ func (in *internal) testServer(w http.ResponseWriter, r *http.Request) error {
 	}
 	srv := &media.Server{ID: row.ID.String(), URL: row.Url, API: row.ApiUrl, Key: row.ApiKey, Secret: string(secret),
 		HTTP: &http.Client{Timeout: 10 * time.Second}}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-	start := time.Now()
-	result := map[string]any{"ok": true}
-	if err := srv.Ping(ctx); err != nil {
-		result = map[string]any{"ok": false, "error": testError(err)}
-	} else {
-		result["ms"] = time.Since(start).Milliseconds()
-	}
+	result := pingServer(r.Context(), srv)
 	b, _ := json.Marshal(result)
 	if err := q.SetServerTest(r.Context(), db.SetServerTestParams{ID: id, Test: b}); err != nil {
 		return err
 	}
 	httpx.JSON(w, http.StatusOK, result)
 	return nil
+}
+
+func pingServer(ctx context.Context, srv *media.Server) map[string]any {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	start := time.Now()
+	if err := srv.Ping(ctx); err != nil {
+		return map[string]any{"ok": false, "error": testError(err)}
+	}
+	return map[string]any{"ok": true, "ms": time.Since(start).Milliseconds()}
 }
 
 // testError names what went wrong without repeating anything the server sent back.
@@ -414,6 +492,7 @@ type relayView struct {
 	URLs    []string `json:"urls"`
 	Secret  bool     `json:"hasSecret"`
 	Enabled bool     `json:"enabled"`
+	Builtin bool     `json:"builtin"`
 }
 
 func (in *internal) relays(w http.ResponseWriter, r *http.Request) error {
@@ -422,6 +501,9 @@ func (in *internal) relays(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out := []relayView{}
+	if own, ok := in.own.Own(); ok {
+		out = append(out, relayView{ID: "builtin", URLs: own.URLs, Secret: true, Enabled: true, Builtin: true})
+	}
 	for _, x := range rows {
 		if x.Builtin {
 			continue
@@ -502,6 +584,41 @@ func (in *internal) saveRelay(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// testRelay asks the relay for an address, as a page would, from this server.
+func (in *internal) testRelay(w http.ResponseWriter, r *http.Request) error {
+	var s media.RelayServer
+	if chi.URLParam(r, "id") == "builtin" {
+		own, ok := in.own.Own()
+		if !ok {
+			return httpx.ErrNotFound
+		}
+		s = own
+	} else {
+		id, err := in.serverID(r)
+		if err != nil {
+			return err
+		}
+		rows, err := db.New(in.svc.Pool).ListRelays(r.Context())
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(rows, func(x db.Relay) bool { return x.ID == id && !x.Builtin })
+		if i < 0 {
+			return httpx.ErrNotFound
+		}
+		s.URLs = rows[i].Urls
+		if len(rows[i].Secret) > 0 {
+			b, err := in.box.Open(rows[i].Secret, media.RelaySecret)
+			if err != nil {
+				return httpx.E(http.StatusConflict, "secret_unreadable", "The relay's secret can't be read. Enter it again.")
+			}
+			s.Secret = string(b)
+		}
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": s.Test(r.Context())})
+	return nil
+}
+
 func (in *internal) deleteRelay(w http.ResponseWriter, r *http.Request) error {
 	id, err := in.serverID(r)
 	if err != nil {
@@ -522,7 +639,7 @@ func (in *internal) deleteRelay(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (in *internal) live(w http.ResponseWriter, r *http.Request) error {
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": in.svc.Rooms.Running()})
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": in.svc.Rooms.Running(r.Context())})
 	return nil
 }
 

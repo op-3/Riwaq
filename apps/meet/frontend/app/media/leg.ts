@@ -51,6 +51,9 @@ const audioParams = (): RTCRtpEncodingParameters => ({ priority: "high", network
 /** How long a turn to offer is waited for, or kept for the other side. */
 const TURN = 3000;
 
+/** The height of camera pictures in a meeting carried by a host device. */
+const FORWARDED = 360;
+
 /** Headroom only, never a target: the congestion controller of each connection decides what it can carry. */
 export function videoHeadroom(height: number, screen: boolean): number {
   if (screen) return 4_000_000;
@@ -253,7 +256,9 @@ export class Leg {
       p.encodings[0]!.maxBitrate = videoHeadroom(h, screen);
       if (this.streamKbps && !screen) {
         p.encodings[0]!.maxBitrate = Math.min(p.encodings[0]!.maxBitrate, this.streamKbps * 1000);
-        p.encodings[0]!.scaleResolutionDownBy = Math.max(1, h / 360);
+        // What a host passes on ("<peer>/cam") arrived at this size already. Its track doesn't know its height before
+        // the first frame, so scaling it here could halve it twice.
+        p.encodings[0]!.scaleResolutionDownBy = s.label.includes("/") ? 1 : Math.max(1, h / FORWARDED);
       }
       (p as RTCRtpSendParameters & { degradationPreference?: string }).degradationPreference = screen ? "maintain-resolution" : "balanced";
       await sender.setParameters(p);

@@ -63,11 +63,13 @@ type breakouts struct {
 // childEvents are a breakout room's events: attendance belongs to the meeting, chat is kept with it.
 type childEvents struct{ parent Events }
 
-func (childEvents) Joined(*Peer)         {}
-func (childEvents) Left(*Peer, string)   {}
-func (childEvents) Locked(bool)          {}
-func (childEvents) Cohosts([]string)     {}
-func (childEvents) Ended(string, string) {}
+func (childEvents) Joined(*Peer)                         {}
+func (childEvents) Left(*Peer, string)                   {}
+func (childEvents) Locked(bool)                          {}
+func (childEvents) Cohosts([]string)                     {}
+func (childEvents) Ended(string, string)                 {}
+func (childEvents) Noted(string, string, map[string]any) {}
+func (childEvents) Measured(*Peer)                       {}
 func (e childEvents) Said(p *Peer, text string, at time.Time) {
 	if e.parent != nil {
 		e.parent.Said(p, text, at)
@@ -209,6 +211,7 @@ func (r *Room) openBreakouts(plan *BreakoutPlan) bool {
 		b.closes = r.cfg.Now().Add(time.Duration(plan.Minutes) * time.Minute)
 	}
 	r.bo = b
+	r.uses("breakout")
 	r.tellBreakouts()
 	for id, n := range b.ids {
 		r.send(r.peers[id], out{T: "breakout", Extra: map[string]any{"room": n, "go": true}})
@@ -325,6 +328,7 @@ func (r *Room) goneFromBreakout(who Identity, reason string) {
 		r.removed[who.key()] = true
 	}
 	if r.cfg.Events != nil {
+		r.cfg.Events.Measured(p)
 		r.cfg.Events.Left(p, reason)
 	}
 	if r.bo.open {
@@ -332,19 +336,20 @@ func (r *Room) goneFromBreakout(who Identity, reason string) {
 	}
 }
 
-// back reports whether someone joining comes back from a breakout room, and so is not new to the meeting, and
-// which room that was.
-func (r *Room) back(who Identity) (bool, int) {
+// back is who someone joining was here before a stay in a breakout room, when they come back from one and so are not
+// new to the meeting, and which room that was.
+func (r *Room) back(who Identity) (*Peer, int) {
 	if r.bo == nil || r.bo.away[who.key()] == nil {
-		return false, 0
+		return nil, 0
 	}
+	before := r.bo.away[who.key()]
 	was := r.bo.where[who.key()]
 	delete(r.bo.away, who.key())
 	delete(r.bo.where, who.key())
 	if r.bo.open {
 		r.tellBreakouts()
 	}
-	return true, was
+	return before, was
 }
 
 // arrived tells someone who came into the main room about the breakout rooms: which is theirs, and whether to go
@@ -391,6 +396,7 @@ func (r *Room) breakoutTick(now time.Time) {
 	if !b.open && now.Sub(b.closedAt) >= 2*r.cfg.Grace {
 		for k, p := range b.away {
 			if r.cfg.Events != nil {
+				r.cfg.Events.Measured(p)
 				r.cfg.Events.Left(p, "left")
 			}
 			delete(b.away, k)

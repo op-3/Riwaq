@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, type ReactNode } from "react";
 import { createFormatters, type Formatters, type Lang } from "./format";
 import { translate, type Messages, type Params } from "./translate";
 
@@ -27,7 +27,8 @@ export function I18nProvider(props: {
 }) {
   const { lang, messages, timeZone, onLangChange, children } = props;
   const dir = lang === "ar" ? "rtl" : "ltr";
-  useEffect(() => {
+  // Before the pages' own effects, which measure and scroll: turning the page around afterwards undoes them.
+  useLayoutEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = dir;
   }, [lang, dir]);

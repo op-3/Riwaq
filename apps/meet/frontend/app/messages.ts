@@ -188,6 +188,16 @@ const en: Messages = {
     in_use: "Another app is using the camera or microphone. Close it, then try again.",
     none: "No camera or microphone was found.", failed: "The camera or microphone couldn't start.",
   },
+  watch: {
+    pill: "Supervisor {name} is watching", title: "{name} is watching this meeting",
+    hint: "Supervisor access, approved by {approver}. They can see and hear the meeting but can't talk or record.",
+    stopped: "{name} stopped watching this meeting", viewOnly: { one: "View only · {count} min left", other: "View only · {count} min left" },
+    stop: "Stop watching", connecting: "Connecting to the meeting", over: "You stopped watching",
+    over_time: "The time allowed is up.", over_ended: "The meeting ended.", over_stopped: "Access was ended in Admin.",
+    over_left: "Everyone in the meeting was told that you stopped.", over_no_access: "You no longer have access.",
+    over_replaced: "You are watching in another tab.", over_server_lost: "The meeting's media server stopped answering.",
+    over_other: "The link works once and for a minute. Ask again from Admin.",
+  },
   rec: {
     record: "Record meeting", stop: "Stop recording", start: "Start recording",
     starting: "Starting recording", recording: "Recording", interrupted: "Recording paused: reconnecting",
@@ -493,6 +503,16 @@ const ar: Messages = {
     blocked: "حظر المتصفح الكاميرا أو الميكروفون. اسمح بهما من شريط العنوان، ثم حاول مرة أخرى.",
     in_use: "تطبيق آخر يستخدم الكاميرا أو الميكروفون. أغلقه ثم حاول مرة أخرى.",
     none: "لم يُعثر على كاميرا أو ميكروفون.", failed: "تعذّر تشغيل الكاميرا أو الميكروفون.",
+  },
+  watch: {
+    pill: "متابعة إشرافية: {name}", title: "{name}: متابعة إشرافية لهذا الاجتماع",
+    hint: "وصول إشرافي بموافقة {approver}. يتيح رؤية الاجتماع وسماعه دون التحدث أو التسجيل.",
+    stopped: "انتهت متابعة {name} لهذا الاجتماع", viewOnly: { one: "للمشاهدة فقط · بقيت دقيقة", two: "للمشاهدة فقط · بقيت دقيقتان", few: "للمشاهدة فقط · بقيت {count} دقائق", other: "للمشاهدة فقط · بقيت {count} دقيقة" },
+    stop: "إيقاف المتابعة", connecting: "جارٍ الاتصال بالاجتماع", over: "انتهت المتابعة",
+    over_time: "انتهى الوقت المسموح.", over_ended: "انتهى الاجتماع.", over_stopped: "أُنهي الوصول من لوحة الإدارة.",
+    over_left: "أُبلغ كل من في الاجتماع بانتهاء المتابعة.", over_no_access: "لم يعد لديك وصول.",
+    over_replaced: "المتابعة مفتوحة في علامة تبويب أخرى.", over_server_lost: "توقف خادم الوسائط للاجتماع عن الاستجابة.",
+    over_other: "يعمل الرابط مرة واحدة ولمدة دقيقة. اطلب المتابعة مجددًا من لوحة الإدارة.",
   },
   rec: {
     record: "تسجيل الاجتماع", stop: "إيقاف التسجيل", start: "بدء التسجيل",

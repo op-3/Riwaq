@@ -28,6 +28,7 @@ import (
 	"riwaq/admin/internal/history"
 	apps "riwaq/admin/internal/installed"
 	"riwaq/admin/internal/mail"
+	"riwaq/admin/internal/meetadmin"
 	"riwaq/admin/internal/notify"
 	"riwaq/admin/internal/overview"
 	"riwaq/admin/internal/people"
@@ -68,6 +69,7 @@ type Server struct {
 	Updates *updates.Service
 	// Drive is the way to Drive's figures; nil when Drive is not installed.
 	Drive *drivereport.Client
+	Meet  *meetadmin.Service
 	// History reads the metrics' history from Prometheus; its URL is empty where none runs.
 	History *history.Client
 	// Static serves the pages. Without it (development, where Vite serves them) unknown addresses are 404.
@@ -138,6 +140,7 @@ func (s *Server) routes(r chi.Router) {
 	r.Get("/drive/policy", s.as(s.drivePolicy))
 	r.Put("/drive/policy", s.as(s.saveDrivePolicy))
 	r.Get("/drive/report", s.as(s.driveReport))
+	s.meetRoutes(r)
 	r.Get("/organization", s.as(s.getOrganization))
 	r.Put("/organization", s.as(s.putOrganization))
 	r.Get("/departments", s.as(s.listDepartments))

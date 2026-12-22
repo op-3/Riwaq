@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -245,6 +246,19 @@ func (s *Service) Assign(ctx context.Context, a *authz.Actor, in AssignmentInput
 		}
 		if err := a.CanGrant(role.permissions(), in.DepartmentID); err != nil {
 			return err
+		}
+		if slices.ContainsFunc(role.permissions(), func(p authz.Permission) bool { return p.Area == authz.MeetWatch }) {
+			// Supervisors are named one by one, by someone else, for the whole organization.
+			switch {
+			case a.Key:
+				return httpx.ErrForbidden
+			case in.UserID == nil:
+				return httpx.Invalid(map[string]string{"holder": "person_only"})
+			case *in.UserID == a.ID:
+				return httpx.Invalid(map[string]string{"holder": "not_yourself"})
+			case in.DepartmentID != nil:
+				return httpx.Invalid(map[string]string{"departmentId": "whole_only"})
+			}
 		}
 		holder, err := holderName(ctx, q, a, in)
 		if err != nil {

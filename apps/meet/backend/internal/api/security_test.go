@@ -276,7 +276,7 @@ func TestSecurity(t *testing.T) {
 				break
 			}
 		}
-		if s, _ := w.rooms.Running(), 0; len(s) != 1 || s[0].People != 2 {
+		if s, _ := w.rooms.Running(w.ctx), 0; len(s) != 1 || s[0].People != 2 {
 			t.Fatalf("the meeting changed: %+v", s)
 		}
 		host.write(map[string]any{"t": "leave"})

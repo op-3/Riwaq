@@ -3,6 +3,7 @@
 //	meet migrate   applies the schema (as the database owner)
 //	meet serve     serves the pages, sign-in, the meetings API and the live connections, and sends invitations
 //	meet health    exits 0 when the server is ready (the image's health check)
+//	meet media     tries the media server and the relay beside it at the address people use, and says what it found
 package main
 
 import (
@@ -10,12 +11,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -45,10 +48,10 @@ func main() {
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]
 	}
-	commands := map[string]func(context.Context, *env.Reader) error{"migrate": migrate, "serve": serve, "health": health}
+	commands := map[string]func(context.Context, *env.Reader) error{"migrate": migrate, "serve": serve, "health": health, "media": tryMedia}
 	run, ok := commands[cmd]
 	if !ok {
-		fmt.Fprintln(os.Stderr, "usage: meet migrate | serve | health")
+		fmt.Fprintln(os.Stderr, "usage: meet migrate | serve | health | media")
 		os.Exit(2)
 	}
 	e := &env.Reader{}
@@ -90,9 +93,13 @@ func serve(ctx context.Context, e *env.Reader) error {
 	// private network, and its key. Without it, meetings use direct connections only.
 	var b builtin
 	if lk := e.String("LIVEKIT_URL", ""); lk != "" {
+		// "/media": under Meet's own address, where the web server passes it on.
+		if rest, ok := strings.CutPrefix(publicURL, "http"); ok && strings.HasPrefix(lk, "/") {
+			lk = "ws" + rest + lk
+		}
 		b.server = media.NodeConfig{Server: media.Server{ID: "builtin", URL: lk, API: e.Required("LIVEKIT_API_URL"),
 			Key: e.Required("LIVEKIT_KEY"), Secret: e.Required("LIVEKIT_SECRET")},
-			Name: "Built-in", Priority: 100, MaxPeople: e.Int("LIVEKIT_MAX_PEOPLE", 0), State: media.Active}
+			Metrics: e.String("LIVEKIT_METRICS_URL", ""), Name: "Built-in", Own: true, Priority: 100, MaxPeople: e.Int("LIVEKIT_MAX_PEOPLE", media.PeopleFor(runtime.NumCPU())), State: media.Active}
 	}
 	// Recording: Egress beside the built-in media server writes into a directory shared with Meet (RECORDINGS_DIR here,
 	// EGRESS_RECORDINGS_DIR inside Egress), and Meet moves each finished file into the organizer's Drive through
@@ -111,7 +118,7 @@ func serve(ctx context.Context, e *env.Reader) error {
 		b.server.Records = recDir != ""
 	}
 	// The relay installed with Meet (coturn), for people whose networks block direct connections.
-	if t := e.String("TURN_URLS", ""); t != "" {
+	if t := e.String("TURN_URLS", ""); t != "" && !strings.Contains(t, "::") { // "turn::3478": no address set yet
 		b.relayURLs, b.relaySecret = strings.Split(t, ","), e.Required("TURN_SECRET")
 	}
 	if err := e.Err(); err != nil {
@@ -141,8 +148,7 @@ func serve(ctx context.Context, e *env.Reader) error {
 		nets = append(nets, n)
 	}
 	if b.server.ID != "" && b.server.MaxPeople <= 0 {
-		// Capacity is a measured number for the machine it runs on, not a guess: the installer measures it.
-		return errors.New("LIVEKIT_MAX_PEOPLE: the number of people the built-in media server carries, at least 1")
+		return errors.New("LIVEKIT_MAX_PEOPLE: at least 1")
 	}
 	if owner := e.String("DATABASE_OWNER_URL", ""); owner != "" {
 		if err := pg.Migrate(ctx, owner, migrations.FS); err != nil {
@@ -191,6 +197,9 @@ func serve(ctx context.Context, e *env.Reader) error {
 	rooms = &meetings.Rooms{Service: svc, Media: place, Relay: relays, Tickets: &live.Tickets{}, Log: slog.Default()}
 	svc.Rooms = rooms
 	place.Moved = rooms.ServerLost
+	rooms.GroupOf = place.GroupOf
+	history := meetings.NewServerHistory(svc, place)
+	place.Tell = history.Tell
 	if driveURL != "" && recDir != "" {
 		rooms.Recordings = &meetings.Recordings{Service: svc, Place: place, Drive: &meetings.Drive{URL: driveURL, Secret: driveSecret},
 			Dir: recDir, EgressDir: egressDir, Log: slog.Default()}
@@ -220,6 +229,8 @@ func serve(ctx context.Context, e *env.Reader) error {
 		}
 	}()
 	go place.Watch(ctx, 5*time.Second)
+	go place.WatchUsage(ctx, 10*time.Second)
+	go history.Run(ctx, time.Minute)
 	go rooms.Watch(ctx, 5*time.Second)
 	client := &http.Client{Timeout: 30 * time.Second}
 	go svc.Deliver(ctx, &meetings.AuditSender{URL: feedURL, Secret: feedSecret, Client: client},
@@ -233,7 +244,7 @@ func serve(ctx context.Context, e *env.Reader) error {
 	defer stop()
 	private := make(chan error, 1)
 	go func() {
-		err := httpx.Serve(ctx, adminAddr, api.Internal(svc, place, box, feedSecret, load))
+		err := httpx.Serve(ctx, adminAddr, api.Internal(svc, place, relays, box, feedSecret, load))
 		stop()
 		private <- err
 	}()
@@ -265,7 +276,11 @@ func loadMedia(ctx context.Context, q *db.Queries, box *seal.Box, b builtin, pla
 	}
 	var cfgs []media.NodeConfig
 	if b.server.ID != "" {
-		cfgs = append(cfgs, b.server)
+		set, err := meetings.Builtin(ctx, q)
+		if err != nil {
+			return err
+		}
+		cfgs = append(cfgs, set.Apply(b.server))
 	}
 	for _, s := range servers {
 		secret, err := box.Open(s.ApiSecret, media.ServerSecret)
@@ -274,16 +289,21 @@ func loadMedia(ctx context.Context, q *db.Queries, box *seal.Box, b builtin, pla
 			continue
 		}
 		cfgs = append(cfgs, media.NodeConfig{Server: media.Server{ID: s.ID.String(), URL: s.Url, API: s.ApiUrl, Key: s.ApiKey, Secret: string(secret)},
-			Name: s.Name, Group: s.Grp, Priority: int(s.Priority), MaxPeople: int(s.MaxPeople), State: s.State})
+			Name: s.Name, Group: s.Grp, Priority: int(s.Priority), MaxPeople: int(s.MaxPeople), State: s.State, Metrics: s.MetricsUrl})
 	}
 	place.Set(cfgs)
+	how, groups, err := meetings.Balancing(ctx, q)
+	if err != nil {
+		return err
+	}
+	place.Choose(how, groups)
 	rows, err := q.ListRelays(ctx)
 	if err != nil {
 		return err
 	}
 	var rs []media.RelayServer
 	if len(b.relayURLs) > 0 {
-		rs = append(rs, media.RelayServer{URLs: b.relayURLs, Secret: b.relaySecret})
+		rs = append(rs, media.RelayServer{URLs: b.relayURLs, Secret: b.relaySecret, Own: true})
 	}
 	for _, r := range rows {
 		if !r.Enabled || r.Builtin {
@@ -301,6 +321,34 @@ func loadMedia(ctx context.Context, q *db.Queries, box *seal.Box, b builtin, pla
 		rs = append(rs, media.RelayServer{URLs: r.Urls, Secret: secret})
 	}
 	relays.Set(&media.Relays{Servers: rs})
+	return nil
+}
+
+// tryMedia is what the Agent runs after an installation: whether the media server's TCP port and the relay answer at
+// the address people use, asked from inside this server. It never fails the installation: a router may not lead a
+// server back to its own public address, and only somebody outside can say for certain that a port is open to them.
+func tryMedia(ctx context.Context, e *env.Reader) error {
+	ip, urls, secret := e.String("MEDIA_ADDRESS", ""), e.String("TURN_URLS", ""), e.String("TURN_SECRET", "")
+	if ip == "" || secret == "" {
+		return errors.New("MEDIA_ADDRESS and TURN_SECRET are not set")
+	}
+	if e.String("LIVEKIT_URL", "") != "" {
+		at := net.JoinHostPort(ip, e.String("MEDIA_TCP_PORT", "7881"))
+		conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", at)
+		if err != nil {
+			fmt.Printf("media tcp %s not_reached\n", at)
+		} else {
+			conn.Close()
+			fmt.Printf("media tcp %s ok\n", at)
+		}
+	}
+	for _, r := range (media.RelayServer{URLs: strings.Split(urls, ","), Secret: secret}).Test(ctx) {
+		if r.OK {
+			fmt.Printf("relay %s ok\n", r.URL)
+		} else {
+			fmt.Printf("relay %s %s\n", r.URL, r.Error)
+		}
+	}
 	return nil
 }
 

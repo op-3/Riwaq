@@ -14,6 +14,8 @@ sql:
         json_tags_case_style: camel
         overrides:
           - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          # Sent on as it is: bytes would become base64 text.
+          - { column: server_events.data, go_type: { import: encoding/json, type: RawMessage } }
           - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
           - { db_type: timestamptz, go_type: time.Time }
           - { db_type: timestamptz, nullable: true, go_type: { type: time.Time, pointer: true } }

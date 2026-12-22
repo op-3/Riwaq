@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"log/slog"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +30,7 @@ const GuestLife = 12 * time.Hour
 type Visitor struct {
 	UserID  *uuid.UUID
 	Session string // the session they are signed in with
+	Addr    netip.Addr
 	Guest   *db.Guest
 }
 
@@ -304,6 +306,9 @@ func (s *Service) Ticket(ctx context.Context, code string, v Visitor, breakout i
 	case a.reason != "":
 		return "", httpx.E(403, a.reason, "You can't join this meeting.")
 	}
+	if s.Rooms.GroupOf != nil && v.Addr.IsValid() {
+		a.who.Network = s.Rooms.GroupOf(v.Addr, a.who.Guest)
+	}
 	room := s.Rooms.room(m, pol, media)
 	if breakout > 0 {
 		child, why := room.Breakout(a.who, breakout)
@@ -326,6 +331,8 @@ type Rooms struct {
 	Recordings *Recordings
 	// Captions is the optional caption service; nil when it is not installed.
 	Captions *Captions
+	// GroupOf is the media server group an address belongs to (media.Placement).
+	GroupOf func(addr netip.Addr, guest bool) string
 
 	mu sync.Mutex
 	m  map[uuid.UUID]*liveRoom
@@ -347,6 +354,7 @@ type liveRoom struct {
 	locked  bool
 	ended   bool
 	smu     sync.Mutex
+	used    usage // work goroutine only (monitor.go)
 }
 
 type roomState struct {
@@ -447,6 +455,13 @@ func (rs *Rooms) CheckAccess(ctx context.Context) error {
 	}
 	now := rs.Service.now()
 	rs.expel(func(who live.Identity) string {
+		if who.Role == live.RoleWatcher {
+			// Admin decided about them, and they need no access to Meet of their own; they must still be active.
+			if p, ok := rs.Service.Directory.Person(who.User); ok && p.Status == "active" {
+				return ""
+			}
+			return "no_access"
+		}
 		if who.Guest && pol.Guests || !who.Guest && rs.Service.Directory.MayOpen(App, who.User, now).Allowed {
 			return ""
 		}
@@ -481,27 +496,18 @@ type Running struct {
 	Locked    bool      `json:"locked"`
 	E2EE      bool      `json:"e2ee"`
 	Mode      string    `json:"mode"`
-}
-
-func (rs *Rooms) Running() []Running {
-	rs.mu.Lock()
-	all := make([]*liveRoom, 0, len(rs.m))
-	for _, lr := range rs.m {
-		all = append(all, lr)
-	}
-	rs.mu.Unlock()
-	out := []Running{}
-	for _, lr := range all {
-		v := Running{MeetingID: lr.meeting.String(), Title: lr.title, E2EE: lr.e2ee}
-		ok := lr.room.Do(func(r *live.Room) {
-			v.People, v.Waiting = r.Count()
-			v.Locked, v.Since, v.Mode = r.Locked(), r.StartedAt(), string(r.Mode().Mode)
-		})
-		if ok && !v.Since.IsZero() {
-			out = append(out, v)
-		}
-	}
-	return out
+	// Who organizes it, and what it uses. Measured, Good and Poor count the people whose page has reported.
+	Organizer   string `json:"organizer"`
+	OrganizerID string `json:"organizerId"`
+	Department  string `json:"departmentId,omitempty"`
+	Guests      int    `json:"guests"`
+	Server      string `json:"server,omitempty"`
+	Recording   bool   `json:"recording"`
+	Watched     bool   `json:"watched"`
+	Measured    int    `json:"measured"`
+	Good        int    `json:"good"`
+	Poor        int    `json:"poor"`
+	Kbps        int    `json:"kbps"` // what its people send
 }
 
 // open is whether the meeting has a room now, from the moment someone may enter it: before its session is recorded.
@@ -591,14 +597,14 @@ func (lr *liveRoom) run() {
 func (lr *liveRoom) Joined(p *live.Peer) {
 	lr.smu.Lock()
 	lr.people++
-	lr.names = append(lr.names, p.ID+"\x00"+p.Who.Name)
+	lr.names = append(lr.names, p.Visit()+"\x00"+p.Who.Name)
 	if p.Who.Runs() {
-		lr.hosts[p.ID] = true
+		lr.hosts[p.Visit()] = true
 	}
 	n := lr.people
 	lr.smu.Unlock()
 	who := p.Who
-	id := p.ID
+	id := p.Visit()
 	lr.do(func(ctx context.Context) {
 		s := lr.s
 		if err := s.startSession(ctx, lr); err != nil {
@@ -626,10 +632,10 @@ func (lr *liveRoom) Joined(p *live.Peer) {
 func (lr *liveRoom) Left(p *live.Peer, reason string) {
 	lr.smu.Lock()
 	lr.people--
-	lr.names = slices.DeleteFunc(lr.names, func(n string) bool { return strings.HasPrefix(n, p.ID+"\x00") })
-	delete(lr.hosts, p.ID)
+	lr.names = slices.DeleteFunc(lr.names, func(n string) bool { return strings.HasPrefix(n, p.Visit()+"\x00") })
+	delete(lr.hosts, p.Visit())
 	lr.smu.Unlock()
-	id := p.ID
+	id := p.Visit()
 	lr.do(func(ctx context.Context) {
 		s := lr.s
 		if row, ok := lr.rows[id]; ok {
@@ -716,6 +722,7 @@ func (s *Service) startSession(ctx context.Context, lr *liveRoom) error {
 	lr.smu.Lock()
 	lr.session = &ses
 	lr.smu.Unlock()
+	lr.flushNotes(ctx)
 	return audit(ctx, q, nil, "meeting_started", &lr.meeting, lr.title, map[string]any{"session": ses.ID, "e2ee": lr.e2ee})
 }
 
@@ -724,6 +731,7 @@ func (s *Service) endSession(ctx context.Context, lr *liveRoom, by *uuid.UUID, w
 		return
 	}
 	q := s.q()
+	lr.saveUsage(ctx)
 	if err := q.EndSession(ctx, db.EndSessionParams{ID: lr.session.ID, EndedBy: by, EndedReason: &why}); err != nil {
 		slog.ErrorContext(ctx, "ending a session", "meeting", lr.meeting, "error", err)
 		return

@@ -27,6 +27,8 @@ type Identity struct {
 	Role    Role
 	Guest   bool
 	Session string // the sign-in session they came with (session.Session.Key); empty for a guest
+	// Network is the media server group their address belongs to (media.Placement.GroupOf); empty: none.
+	Network string
 }
 
 // key is the same for every connection of one person.
@@ -47,7 +49,11 @@ type Events interface {
 	Locked(on bool)                          // a host locked or unlocked the meeting
 	Cohosts(users []string)                  // the people made co-host (or given the host's role) during the meeting
 	Said(p *Peer, text string, at time.Time) // a chat message, kept with the meeting for the people who were in it
-	Ended(by string, why string)             // the meeting ended for everyone: a host's ID or "", and why
+	// Noted is anything else worth finding again when someone looks into a problem: mode, lost, returned, admitted,
+	// feature, quality, server_lost, host_changed, watch_started, watch_ended. name is whom it is about.
+	Noted(kind, name string, data map[string]any)
+	Measured(p *Peer)            // once a minute and before Left: the person's Meter has grown
+	Ended(by string, why string) // the meeting ended for everyone: a host's ID or "", and why
 }
 
 // Node is a media server a meeting is placed on.
@@ -137,7 +143,9 @@ type Peer struct {
 	caps   Caps
 	media  MediaState
 	report *Report
-	poor   int // reports in a row in which this host could not keep up
+	meter  *Meter
+	visit  string // the ID they first had: a stay in a breakout room gives a new one
+	poor   int    // reports in a row in which this host could not keep up
 	hand   int64
 	// mayUnmute: a host asked this person to turn their microphone on while the rules keep microphones off.
 	mayUnmute bool
@@ -229,6 +237,10 @@ type Room struct {
 	boView  *out // a breakout room's: the meeting's rooms as they are now
 	rec     recording
 	cap     captions
+	watch   *watch
+	// features used so far, and the minute the meters were last passed on.
+	features map[string]bool
+	metered  time.Time
 }
 
 func NewRoom(cfg Config) *Room {
@@ -320,7 +332,14 @@ func (r *Room) run() {
 			case e.join != nil:
 				r.join(e.join)
 			case e.msg != nil:
-				if r.peers[e.from.ID] == e.from {
+				if r.watcher(e.from) {
+					switch e.msg.T {
+					case "leave":
+						r.StopWatch("left")
+					case "ping":
+						r.send(e.from, out{T: "pong"})
+					}
+				} else if r.peers[e.from.ID] == e.from {
 					r.handle(e.from, e.msg)
 				} else if r.lobby[e.from.ID] == e.from {
 					r.handleWaiting(e.from, e.msg)
@@ -344,6 +363,7 @@ func (r *Room) run() {
 func (r *Room) started() bool { return r.mode.Epoch > 0 }
 
 func (r *Room) close() {
+	r.StopWatch("ended")
 	if r.rec.view.State != "" {
 		r.cfg.Recorder.Stop(r, "ended")
 	}
@@ -370,6 +390,10 @@ func (r *Room) join(q *joinReq) {
 		q.reply <- Out{Refused: "no_e2ee"} // this browser can't take part in an encrypted meeting
 		return
 	}
+	if q.who.Role == RoleWatcher {
+		r.joinWatcher(q)
+		return
+	}
 	r.used = true
 	if q.resume != "" {
 		if p := r.resumeWaiting(q); p != nil {
@@ -384,6 +408,10 @@ func (r *Room) join(q *joinReq) {
 				}
 				p.out, p.kick = make(chan []byte, 512), make(chan string, 1)
 				p.Who.Session = q.who.Session // they may have signed in again meanwhile
+				if !p.away.IsZero() {
+					p.meter.Reconnects++
+					r.note("returned", p.Who.Name, map[string]any{"seconds": int(now.Sub(p.away).Seconds())})
+				}
 				p.away = time.Time{}
 				p.caps = q.caps
 				q.reply <- Out{Peer: p, Send: p.out, Kick: p.kick}
@@ -394,13 +422,18 @@ func (r *Room) join(q *joinReq) {
 		}
 	}
 	// Someone coming back from a breakout room was let in already: no lock, limit or waiting room again.
-	back, was := r.back(q.who)
+	before, was := r.back(q.who)
+	back := before != nil
 	if why := r.refuse(q); why != "" && !back {
 		q.reply <- Out{Refused: why}
 		return
 	}
 	p := &Peer{ID: token()[:12], Who: q.who, resume: token(), out: make(chan []byte, 512), kick: make(chan string, 1),
-		caps: q.caps, joined: now, broken: map[string]bool{}, back: back, was: was}
+		caps: q.caps, joined: now, broken: map[string]bool{}, back: back, was: was, meter: &Meter{}}
+	p.visit = p.ID
+	if back {
+		p.visit, p.meter = before.visit, before.meter
+	}
 	if wait := r.waitFor(q); wait != "" && !back {
 		r.toLobby(p, wait, q.reply)
 		return
@@ -445,11 +478,20 @@ func (r *Room) welcome(p *Peer) {
 		}
 	}
 	me := p.view()
+	state := r.state(p)
+	if p.Who.Role == RoleWatcher {
+		// Only what the pictures need. Not the chat or the polls.
+		state = RoomState{Rules: r.rules, Chat: []ChatView{}, Polls: []PollView{}, Recording: r.rec.view, Watched: state.Watched}
+	}
 	r.send(p, out{T: "welcome", Self: &me, Resume: p.resume, Peers: peers, Mode: ptr(r.modeFor(p)),
-		ICE: r.cfg.Relay.ICE(p.ID), Extra: r.state(p)})
+		ICE: r.cfg.Relay.ICE(p.ID), Extra: state})
 }
 
 func (r *Room) lost(p *Peer, conn <-chan []byte) {
+	if r.watcher(p) {
+		p.away = r.cfg.Now()
+		return
+	}
 	if r.lobby[p.ID] == p && (<-chan []byte)(p.out) == conn {
 		r.leaveLobby(p, "left") // nobody waits for someone who is waiting
 		return
@@ -458,6 +500,7 @@ func (r *Room) lost(p *Peer, conn <-chan []byte) {
 		return
 	}
 	p.away = r.cfg.Now()
+	r.note("lost", p.Who.Name, nil)
 	r.broadcast(p.ID, out{T: "peer", Peer: ptr(p.view())})
 	if r.mode.Mode == Hosted && r.mode.Host == p.ID {
 		// Nobody can wait for a host that is gone: everyone else lost their media with it.
@@ -469,6 +512,13 @@ func (r *Room) expire() {
 	now := r.cfg.Now()
 	r.timeLimit(now)
 	r.breakoutTick(now)
+	r.watchTick(now)
+	if r.cfg.Events != nil && now.Sub(r.metered) >= time.Minute {
+		r.metered = now
+		for _, id := range r.order {
+			r.cfg.Events.Measured(r.peers[id])
+		}
+	}
 	for _, id := range slices.Clone(r.order) {
 		if p := r.peers[id]; p != nil && !p.away.IsZero() && now.Sub(p.away) >= r.cfg.Grace {
 			r.remove(p, "left")
@@ -496,6 +546,7 @@ func (r *Room) remove(p *Peer, reason string) {
 		r.cfg.Gone(p.Who, reason)
 	}
 	if r.cfg.Events != nil {
+		r.cfg.Events.Measured(p)
 		r.cfg.Events.Left(p, reason)
 	}
 	if len(r.peers) > 0 {
@@ -558,12 +609,21 @@ func (r *Room) reconsider(why string) bool {
 		}
 	}
 	if d.Mode == Server && r.node == nil {
+		if m, ok := r.cfg.Media.(interface{ Near(room, group string) }); ok {
+			m.Near(r.cfg.ID, r.network())
+		}
 		node, ok := r.cfg.Media.Assign(r.cfg.ID)
 		if !ok {
 			next = ModeView{Epoch: r.mode.Epoch, Reason: "server_unavailable", E2EE: r.cfg.E2EE}
 		} else {
 			r.node = &node
 		}
+	}
+	if r.watch != nil && next.Mode != Server {
+		// Watching never costs the meeting its media: without a server it ends, and the meeting goes on without.
+		r.needs.Supervision = false
+		r.StopWatch("server_lost")
+		return r.reconsider(why)
 	}
 	server := ""
 	if next.Mode == Server && r.node != nil {
@@ -577,8 +637,20 @@ func (r *Room) reconsider(why string) bool {
 	next.Epoch++
 	r.mode, r.told = next, server
 	r.cfg.Log.Info("meeting mode", "room", r.cfg.ID, "mode", next.Mode, "reason", next.Reason, "why", why, "people", len(r.peers), "epoch", next.Epoch)
+	data := map[string]any{"mode": string(next.Mode), "reason": next.Reason, "why": why}
+	if next.Mode == Server {
+		data["server"] = server
+	}
+	carrier := ""
+	if h := r.peers[next.Host]; h != nil {
+		carrier = h.Who.Name
+	}
+	r.note("mode", carrier, data)
 	for _, p := range r.peers {
 		r.welcome(p)
+	}
+	if r.watch != nil && r.watch.peer != nil {
+		r.welcome(r.watch.peer)
 	}
 	r.followRecording()
 	return true
@@ -589,6 +661,9 @@ func (r *Room) modeFor(p *Peer) ModeView {
 	v := r.mode
 	if v.Mode == Server && r.node != nil {
 		g := Grant{Identity: p.ID, Name: p.Who.Name, Publish: []string{"camera", "microphone", "screen_share", "screen_share_audio"}}
+		if p.Who.Role == RoleWatcher {
+			g.Publish, g.Hidden = nil, true // the media server lets them receive only; people learn of them from Meet
+		}
 		t, err := r.cfg.Media.Token(*r.node, r.cfg.ID, g)
 		if err != nil {
 			r.cfg.Log.Error("media server token", "error", err)
@@ -633,6 +708,9 @@ func (r *Room) handle(p *Peer, m *In) {
 	case "media":
 		if m.Media != nil {
 			p.media = r.mediaAllowed(p, *m.Media)
+			if p.media.Screen {
+				r.uses("share")
+			}
 			r.broadcast(p.ID, out{T: "peer", Peer: ptr(p.view())})
 		}
 	case "server_down":
@@ -675,11 +753,16 @@ func (r *Room) stats(p *Peer, s *Report) {
 	if s == nil {
 		return
 	}
-	before := ""
+	before, was := "", ""
 	if p.report != nil {
-		before = p.report.Quality + p.report.Cause
+		before, was = p.report.Quality+p.report.Cause, p.report.Quality
 	}
 	p.report = s
+	p.meter.add(s, r.cfg.Now())
+	// Poor is noted, and its end; the small changes in between would only hide them.
+	if bad := s.Quality == "poor" || s.Quality == "lost"; bad != (was == "poor" || was == "lost") {
+		r.note("quality", p.Who.Name, map[string]any{"quality": s.Quality, "cause": s.Cause})
+	}
 	if s.Quality+s.Cause != before {
 		r.broadcast(p.ID, out{T: "peer", Peer: ptr(p.view())})
 	}
@@ -732,6 +815,7 @@ func (r *Room) serverDown(p *Peer, epoch int) {
 // reconnect to another server when there is one; that is a pause, not a seamless move.
 func (r *Room) ServerLost() {
 	r.node = nil
+	r.note("server_lost", "", nil)
 	r.reconsider("server_lost")
 }
 
@@ -807,4 +891,19 @@ func (r *Room) broadcast(except string, v any) {
 			r.send(r.peers[id], v)
 		}
 	}
+	if m, ok := v.(out); ok && r.watch != nil && r.watch.peer != nil && watcherHears[m.T] {
+		r.send(r.watch.peer, v)
+	}
+}
+
+// network is the media server group most people here belong to.
+func (r *Room) network() string {
+	n, best := map[string]int{}, ""
+	for _, id := range r.order { // in join order, so that a tie always falls the same way
+		g := r.peers[id].Who.Network
+		if n[g]++; n[g] > n[best] || best == "" && g != "" && n[g] == n[best] {
+			best = g
+		}
+	}
+	return best
 }

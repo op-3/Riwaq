@@ -61,7 +61,7 @@ export default function Session() {
         </section>
       )}
       {everyone && (
-        <div className="grid gap-12 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-12 md:grid-cols-2 lg:grid-cols-4">
           <StatTile label={t("history.cameTotal")} value={String(s.people)} />
           <StatTile label={t("history.guests")} value={String(people.filter((p) => p.guest).length)} />
           <StatTile label={t("history.average")} value={duration(t, average)} />

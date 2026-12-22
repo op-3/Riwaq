@@ -44,6 +44,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   // Monitoring opens on the first of its pages that this person may see. The server's pages need the whole installation.
   const monitoring = me.permissions.monitoring?.view === "all" ? "/monitoring" : can("audit", "view") ? "/audit" : me.permissions.logs?.view === "all" ? "/monitoring/logs" : me.permissions.agent?.view === "all" ? "/monitoring/agent" : null;
   if (me.permissions.drive?.view === "all") items.push({ to: "/drive", icon: "hard-drive", label: t("nav.drive") });
+  if (me.permissions.meet?.view === "all") items.push({ to: "/meet", icon: "video", label: t("nav.meet") });
   if (monitoring) items.push({ to: monitoring, also: ["/monitoring", "/audit"], icon: "activity", label: t("nav.monitoring") });
   if (me.permissions.updates?.view === "all") items.push({ to: "/updates", icon: "package", label: t("nav.updates") });
   if (me.permissions.backup?.view === "all") items.push({ to: "/backup", icon: "archive", label: t("nav.backup") });

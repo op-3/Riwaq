@@ -19,7 +19,7 @@ const root = resolve(here, "../..");
 const out = resolve(process.env.RIWAQ_BENCH_OUT ?? join(root, ".local/media-bench"));
 const project = "riwaq-media";
 const NET = "198.51.100"; // TEST-NET-2: never routed on the real internet
-const SERVER = `${NET}.10`, LIVEKIT = `${NET}.11`, RELAY = `${NET}.12`, VALKEY = `${NET}.13`, EGRESS = `${NET}.14`;
+const SERVER = `${NET}.10`, LIVEKIT = `${NET}.11`, RELAY = `${NET}.12`, VALKEY = `${NET}.13`, EGRESS = `${NET}.14`, LIVEKIT2 = `${NET}.15`;
 const ROUTED = 8, PUBLIC = 2;
 const slots = [...Array.from({ length: ROUTED }, (_, i) => `r${i + 1}`), ...Array.from({ length: PUBLIC }, (_, i) => `u${i + 1}`)];
 
@@ -35,17 +35,19 @@ function secrets() {
 }
 
 function composeFile(s) {
-  const livekit = [
+  const node = (ip, more = []) => [
     "port: 7880", "log_level: info",
-    "rtc:", "  tcp_port: 7881", "  udp_port: 7882", "  use_external_ip: false", `  node_ip: ${LIVEKIT}`,
+    "rtc:", "  tcp_port: 7881", "  udp_port: 7882", "  use_external_ip: false", `  node_ip: ${ip}`,
     "  turn_servers:",
     `    - {host: ${RELAY}, port: 3478, protocol: udp, secret: ${s.turn}, ttl: 14400}`,
     `    - {host: ${RELAY}, port: 3478, protocol: tcp, secret: ${s.turn}, ttl: 14400}`,
     "keys:", `  ${s.key}: ${s.secret}`,
     "prometheus_port: 6789",
-    // Egress and the media server meet through the same Valkey.
-    "redis:", `  address: ${VALKEY}:6379`,
+    ...more,
   ].join("\n");
+  // Egress and its media server meet through the same Valkey. The second server is independent, with no Valkey:
+  // LiveKit servers that share one become a cluster and place rooms themselves.
+  const livekit = node(LIVEKIT, ["redis:", `  address: ${VALKEY}:6379`]), livekit2 = node(LIVEKIT2);
   const egress = [
     `api_key: ${s.key}`, `api_secret: ${s.secret}`, `ws_url: ws://${LIVEKIT}:7880`,
     "redis:", `  address: ${VALKEY}:6379`, "health_port: 8080", "log_level: info",
@@ -56,11 +58,14 @@ function composeFile(s) {
   y.push("services:");
   y.push("  server:", "    build: {context: " + JSON.stringify(root) + ", dockerfile: tests/media/server/Dockerfile}",
     "    image: riwaq-media-server", "    labels: {riwaq.env: test}",
-    `    command: ["-listen", ":8086", "-livekit-url", "ws://${LIVEKIT}:7880", "-livekit-api", "http://${LIVEKIT}:7880", "-key", "${s.key}", "-secret", "${s.secret}", "-turn", "stun:${RELAY}:3478,turn:${RELAY}:3478?transport=udp,turn:${RELAY}:3478?transport=tcp", "-turn-secret", "${s.turn}", "-recordings", "/recordings"]`,
+    `    command: ["-listen", ":8086", "-livekit-url", "ws://${LIVEKIT}:7880", "-livekit-api", "http://${LIVEKIT}:7880", "-livekit-metrics", "http://${LIVEKIT}:6789/metrics", "-second", "ws://${LIVEKIT2}:7880,http://${LIVEKIT2}:7880,http://${LIVEKIT2}:6789/metrics", "-key", "${s.key}", "-secret", "${s.secret}", "-turn", "stun:${RELAY}:3478,turn:${RELAY}:3478?transport=udp,turn:${RELAY}:3478?transport=tcp", "-turn-secret", "${s.turn}", "-recordings", "/recordings"]`,
     `    networks: {internet: {ipv4_address: ${SERVER}}}`);
   y.push("  livekit:", "    image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c",
     "    labels: {riwaq.env: test}", "    environment:", "      LIVEKIT_CONFIG: |", ...livekit.split("\n").map((l) => "        " + l),
     `    networks: {internet: {ipv4_address: ${LIVEKIT}}}`);
+  y.push("  livekit2:", "    image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c",
+    "    labels: {riwaq.env: test}", "    environment:", "      LIVEKIT_CONFIG: |", ...livekit2.split("\n").map((l) => "        " + l),
+    `    networks: {internet: {ipv4_address: ${LIVEKIT2}}}`);
   y.push("  valkey:", "    image: valkey/valkey:9.2.2-alpine", "    labels: {riwaq.env: test}", `    networks: {internet: {ipv4_address: ${VALKEY}}}`);
   // Egress: LiveKit's recorder, writing into a directory the harness reads afterwards.
   y.push("  egress:", "    image: livekit/egress:v1.15.0@sha256:ac244a40268ce1dd1510fbff6eb529609ec68aceff1602343f79be8ca08c355b",
@@ -110,7 +115,7 @@ function up() {
   camera();
   sh("npx", ["vite", "build", "tests/media/page", "--config", "tests/media/page/vite.config.ts"], { cwd: root, shell: true });
   sh("docker", compose("--profile", "build", "build", "client-image", "server", ...slots.filter((x) => x.startsWith("r")).map((x) => `router-${x}`).slice(0, 1)));
-  sh("docker", compose("up", "-d", "--wait", "server", "valkey", "livekit", "egress", "relay", ...slots.map((x) => `client-${x}`)));
+  sh("docker", compose("up", "-d", "--wait", "server", "valkey", "livekit", "livekit2", "egress", "relay", ...slots.map((x) => `client-${x}`)));
 }
 
 const net = (slot, n) => sh("docker", compose("exec", "-T", `router-${slot}`, "/net.sh", ...n), { quiet: true });
@@ -126,6 +131,10 @@ function stats() {
   }
   return r;
 }
+
+// ask calls the bench server from inside its network.
+const ask = (path, method = "GET") => JSON.parse(sh("docker", compose("exec", "-T", "client-u1", "node", "-e",
+  `fetch("http://${SERVER}:8086${path}",{method:"${method}"}).then(r=>r.text()).then(console.log)`), { quiet: true }));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -162,6 +171,8 @@ async function run(name) {
       if (e.livekit === "stop") { sh("docker", compose("stop", "-t", "0", "livekit"), { quiet: true }); writeFileSync(join(out, "livekit-stopped"), ""); }
       if (e.livekit === "start") sh("docker", compose("start", "livekit"), { quiet: true });
       if (e.record) sh("docker", compose("exec", "-T", "client-u1", "node", "-e", `fetch("http://${SERVER}:8086/rooms/${room}/record?on=${e.record === "start" ? 1 : 0}",{method:"POST"}).then(async r=>console.log("record ${e.record}", r.status, await r.text()))`));
+      if (e.server) timeline.at(-1).servers = ask(`/servers/${e.server}/state?to=${e.to}`, "POST");
+      if (e.look) timeline.at(-1).servers = ask("/servers");
       if (e.needs) sh("docker", compose("exec", "-T", "client-u1", "node", "-e", `fetch("http://${SERVER}:8086/rooms/${room}/needs?${e.needs}",{method:"POST"}).then(r=>r.text()).then(console.log)`), { quiet: true });
     }, e.at * 1000);
   }
@@ -176,6 +187,7 @@ async function run(name) {
     rmSync(join(out, "livekit-stopped"));
     await sleep(3000);
   }
+  if (sc.events?.some((e) => e.server)) for (const id of ["local", "second"]) ask(`/servers/${id}/state?to=active`, "POST");
   const per = {};
   for (const p of sc.people) {
     const f = join(dir, `${p.slot}.jsonl`);

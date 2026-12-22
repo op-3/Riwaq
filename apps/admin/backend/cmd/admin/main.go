@@ -43,6 +43,7 @@ import (
 	"riwaq/admin/internal/installed"
 	"riwaq/admin/internal/keycloak"
 	"riwaq/admin/internal/mail"
+	"riwaq/admin/internal/meetadmin"
 	"riwaq/admin/internal/notify"
 	"riwaq/admin/internal/overview"
 	"riwaq/admin/internal/people"
@@ -162,6 +163,11 @@ func provision(ctx context.Context, e *env.Reader) error {
 	if drive := e.String("DRIVE_URL", ""); drive != "" {
 		cfg.Apps = append(cfg.Apps, keycloak.App{ClientID: "riwaq-drive", Secret: e.Required("DRIVE_OIDC_CLIENT_SECRET"), BaseURL: strings.TrimRight(drive, "/"),
 			InternalURL: e.String("DRIVE_INTERNAL_URL", "http://drive:8080")})
+	}
+	// Meet, in the same way.
+	if meet := e.String("MEET_URL", ""); meet != "" {
+		cfg.Apps = append(cfg.Apps, keycloak.App{ClientID: "riwaq-meet", Secret: e.Required("MEET_OIDC_CLIENT_SECRET"), BaseURL: strings.TrimRight(meet, "/"),
+			InternalURL: e.String("MEET_INTERNAL_URL", "http://meet:8080")})
 	}
 	if err := e.Err(); err != nil {
 		return err
@@ -309,9 +315,22 @@ func serve(ctx context.Context, e *env.Reader) error {
 			return fmt.Errorf("Drive's sign-in client: %w", err)
 		}
 	}
+	// Meet in the same way.
+	if meet := strings.TrimRight(e.String("MEET_URL", ""), "/"); meet != "" {
+		if err := apps.RegisterKeepingVersion(ctx, "meet", installed.Manifest{URL: "/meet/"}, false); err != nil {
+			return err
+		}
+		app := keycloak.App{ClientID: "riwaq-meet", Secret: e.Required("MEET_OIDC_CLIENT_SECRET"), BaseURL: meet, InternalURL: e.String("MEET_INTERNAL_URL", "http://meet:8080")}
+		if err := e.Err(); err != nil {
+			return err
+		}
+		if err := kc.EnsureApp(ctx, app); err != nil {
+			return fmt.Errorf("Meet's sign-in client: %w", err)
+		}
+	}
 	// The secrets with which products read the directory, as the installation generated them: "id=secret,...".
 	// A product that is not installed has an empty one.
-	driveSecret := ""
+	driveSecret, meetSecret := "", ""
 	for pair := range strings.SplitSeq(e.String("FEED_SECRETS", ""), ",") {
 		if pair = strings.TrimSpace(pair); pair == "" {
 			continue
@@ -326,14 +345,22 @@ func serve(ctx context.Context, e *env.Reader) error {
 		if err := feed.New(pool).SetSecret(ctx, id, secret); err != nil {
 			return fmt.Errorf("FEED_SECRETS: %s: %w", id, err)
 		}
-		if id == "drive" {
+		switch id {
+		case "drive":
 			driveSecret = secret
+		case "meet":
+			meetSecret = secret
 		}
 	}
 	// Drive's figures come from its private listener, with the secret Drive itself checks.
 	var driveAdmin *drivereport.Client
 	if driveSecret != "" {
 		driveAdmin = &drivereport.Client{URL: e.String("DRIVE_ADMIN_URL", "http://drive:8090"), Secret: driveSecret, HTTP: &http.Client{Timeout: 30 * time.Second}}
+	}
+	// Meet's pages work the same way. Without Meet, they say that it is not installed.
+	meetAdmin := &meetadmin.Service{Pool: pool, PublicURL: publicURL}
+	if meetSecret != "" {
+		meetAdmin.Meet = &meetadmin.Client{URL: e.String("MEET_ADMIN_URL", "http://meet:8090"), Secret: meetSecret, HTTP: &http.Client{Timeout: 30 * time.Second}}
 	}
 	dir := directory.New(pool)
 	sec := security.New(pool)
@@ -379,7 +406,7 @@ func serve(ctx context.Context, e *env.Reader) error {
 		Static: pages,
 		// Without AGENT_SOCKET (a development machine) the pages say that there is no Agent.
 		Agent:   agentAdmin,
-		Updates: upd, Drive: driveAdmin, History: &history.Client{URL: e.String("PROMETHEUS_URL", ""), HTTP: &http.Client{Timeout: 15 * time.Second}},
+		Updates: upd, Drive: driveAdmin, Meet: meetAdmin, History: &history.Client{URL: e.String("PROMETHEUS_URL", ""), HTTP: &http.Client{Timeout: 15 * time.Second}},
 		Ready: func(ctx context.Context) error {
 			return errors.Join(pool.Ping(ctx), kv.Do(ctx, kv.B().Ping().Build()).Error())
 		}}
@@ -389,8 +416,11 @@ func serve(ctx context.Context, e *env.Reader) error {
 	defer stop()
 	var wg sync.WaitGroup
 	wg.Go(func() { ps.Run(ctx, kc) })
+	if meetAdmin.Meet != nil {
+		wg.Go(func() { meetAdmin.Run(ctx, 20*time.Second) })
+	}
 	wg.Go(func() { apps.RunVersion(ctx, "sso", installed.Manifest{}, kc.Version) })
-	// Portal's and Drive's versions are the ones the installed release names; only the Agent reads it.
+	// Portal's, Drive's and Meet's versions are the ones the installed release names; only the Agent reads it.
 	if agentClient != nil {
 		wg.Go(func() { agentAdmin.RunReconcile(ctx) })
 		// Administrators are told of a newer release, and of an update, backup or restore that failed.
@@ -400,7 +430,7 @@ func serve(ctx context.Context, e *env.Reader) error {
 			}})
 		})
 		wg.Go(func() {
-			apps.RunReleaseVersions(ctx, []string{"portal", "drive"}, func(ctx context.Context) (map[string]string, error) {
+			apps.RunReleaseVersions(ctx, []string{"portal", "drive", "meet"}, func(ctx context.Context) (map[string]string, error) {
 				st, err := agentClient.Status(ctx)
 				if err != nil || st.Release == nil {
 					return nil, errors.Join(err, errors.New("the Agent reads no installed release"))

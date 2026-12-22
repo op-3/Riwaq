@@ -61,7 +61,7 @@ export default function BackupSettingsPage({ loaderData: { data: v, stale } }: R
             </Field>
           </Card>
           <Card title={t("backup.keep")}>
-            <div className="grid gap-16 sm:grid-cols-2">
+            <div className="grid gap-16 md:grid-cols-2">
               <Field label={t("backup.keepDaily")}><Select disabled={!may} value={String(s.keep.daily)} onChange={(e) => keep("daily", +e.target.value)} options={options([7, 14, 30, 60, 90], "backup.days")} /></Field>
               <Field label={t("backup.keepWeekly")}><Select disabled={!may} value={String(s.keep.weekly)} onChange={(e) => keep("weekly", +e.target.value)} options={options([0, 4, 8, 12, 26, 52], "backup.weeks", t("backup.none2"))} /></Field>
               <Field label={t("backup.keepMonthly")}><Select disabled={!may} value={String(s.keep.monthly)} onChange={(e) => keep("monthly", +e.target.value)} options={options([0, 6, 12, 24, 60], "backup.months", t("backup.none2"))} /></Field>

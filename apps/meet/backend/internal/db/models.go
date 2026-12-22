@@ -5,6 +5,8 @@
 package db
 
 import (
+	"encoding/json"
+	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,6 +22,15 @@ type Attendance struct {
 	JoinedAt   time.Time  `json:"joinedAt"`
 	LeftAt     *time.Time `json:"leftAt"`
 	LeftReason *string    `json:"leftReason"`
+	GoodS      int32      `json:"goodS"`
+	FairS      int32      `json:"fairS"`
+	PoorS      int32      `json:"poorS"`
+	Causes     []byte     `json:"causes"`
+	RelayedS   int32      `json:"relayedS"`
+	RttMs      *float32   `json:"rttMs"`
+	LossPct    *float32   `json:"lossPct"`
+	Reconnects int32      `json:"reconnects"`
+	Network    string     `json:"network"`
 }
 
 type AuditOutbox struct {
@@ -92,20 +103,21 @@ type MailOutbox struct {
 }
 
 type MediaServer struct {
-	ID        uuid.UUID  `json:"id"`
-	Name      string     `json:"name"`
-	Url       string     `json:"url"`
-	ApiUrl    string     `json:"apiUrl"`
-	ApiKey    string     `json:"apiKey"`
-	ApiSecret []byte     `json:"apiSecret"`
-	Grp       string     `json:"grp"`
-	Priority  int32      `json:"priority"`
-	MaxPeople int32      `json:"maxPeople"`
-	State     string     `json:"state"`
-	TestedAt  *time.Time `json:"testedAt"`
-	Test      []byte     `json:"test"`
-	CreatedAt time.Time  `json:"createdAt"`
-	UpdatedAt time.Time  `json:"updatedAt"`
+	ID         uuid.UUID  `json:"id"`
+	Name       string     `json:"name"`
+	Url        string     `json:"url"`
+	ApiUrl     string     `json:"apiUrl"`
+	ApiKey     string     `json:"apiKey"`
+	ApiSecret  []byte     `json:"apiSecret"`
+	Grp        string     `json:"grp"`
+	Priority   int32      `json:"priority"`
+	MaxPeople  int32      `json:"maxPeople"`
+	State      string     `json:"state"`
+	TestedAt   *time.Time `json:"testedAt"`
+	Test       []byte     `json:"test"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+	MetricsUrl string     `json:"metricsUrl"`
 }
 
 type Meeting struct {
@@ -180,6 +192,36 @@ type Relay struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+type ServerEvent struct {
+	ID         int64           `json:"id"`
+	ServerID   string          `json:"serverId"`
+	ServerName string          `json:"serverName"`
+	At         time.Time       `json:"at"`
+	Kind       string          `json:"kind"`
+	Data       json.RawMessage `json:"data"`
+}
+
+type ServerGroup struct {
+	ID        uuid.UUID      `json:"id"`
+	Name      string         `json:"name"`
+	Networks  []netip.Prefix `json:"networks"`
+	Fallback  *uuid.UUID     `json:"fallback"`
+	Others    bool           `json:"others"`
+	CreatedAt time.Time      `json:"createdAt"`
+}
+
+type ServerSample struct {
+	ServerID    string    `json:"serverId"`
+	At          time.Time `json:"at"`
+	Up          bool      `json:"up"`
+	People      int32     `json:"people"`
+	Meetings    int32     `json:"meetings"`
+	CpuPct      *float32  `json:"cpuPct"`
+	MemoryBytes *int64    `json:"memoryBytes"`
+	InBps       *int64    `json:"inBps"`
+	OutBps      *int64    `json:"outBps"`
+}
+
 type Session struct {
 	ID              uuid.UUID   `json:"id"`
 	MeetingID       uuid.UUID   `json:"meetingId"`
@@ -192,6 +234,17 @@ type Session struct {
 	Locked          bool        `json:"locked"`
 	Cohosts         []uuid.UUID `json:"cohosts"`
 	E2ee            bool        `json:"e2ee"`
+	Modes           []byte      `json:"modes"`
+	Features        []string    `json:"features"`
+}
+
+type SessionEvent struct {
+	ID        int64     `json:"id"`
+	SessionID uuid.UUID `json:"sessionId"`
+	At        time.Time `json:"at"`
+	Kind      string    `json:"kind"`
+	Name      string    `json:"name"`
+	Data      []byte    `json:"data"`
 }
 
 type Setting struct {

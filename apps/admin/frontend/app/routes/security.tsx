@@ -45,7 +45,7 @@ export default function Security({ loaderData: o }: Route.ComponentProps) {
           )}
         </Card>
       </div>
-      <div className="mt-16 grid gap-16 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-16 grid gap-16 md:grid-cols-2 lg:grid-cols-4">
         <StatTile label={t("security.twoStep")} value={format.percent(share)} note={t("security.twoStepNote", { with: o.withTwoStep, count: o.people })}>
           <Progress value={share * 100} label={t("security.twoStep")} />
         </StatTile>

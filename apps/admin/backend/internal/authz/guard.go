@@ -90,8 +90,8 @@ func KeepSuperAdmin(ctx context.Context, q *db.Queries) error {
 	return err
 }
 
-// Areas is the order in which the roles screen lists them.
-var Areas = []Area{"organization", "people", "groups", "roles", "signin", "apps", "drive", "monitoring", "logs", "audit", "updates", "agent", "backup", "security", "settings"}
+// Areas is the order in which the roles screen lists them, and what a custom role may hold. MeetWatch is not one.
+var Areas = []Area{"organization", "people", "groups", "roles", "signin", "apps", "drive", "meet", "monitoring", "logs", "audit", "updates", "agent", "backup", "security", "settings"}
 var Actions = []Action{View, Change, Create, Delete}
 
 func (p Permission) Valid() bool {

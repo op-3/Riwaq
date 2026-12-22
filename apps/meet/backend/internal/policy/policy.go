@@ -72,28 +72,28 @@ func (p *Policy) Problems() map[string]string {
 			bad[field] = why
 		}
 	}
-	check("creators", oneOf(p.Creators, "everyone", "groups"), "Choose everyone or groups.")
-	check("creatorGroups", p.Creators != "groups" || len(p.CreatorGroups) > 0, "Choose at least one group.")
-	check("linkJoin", oneOf(p.LinkJoin, "org_and_guests", "org", "invited"), "Choose who can join with a link.")
-	check("repeatMonths", p.RepeatMonths >= 0 && p.RepeatMonths <= 60, "Between 0 and 60 months.")
-	check("orgWaitingRoom", oneOf(p.OrgWaitingRoom, "organizer", "always", "never"), "Choose an option.")
-	check("recorders", oneOf(p.Recorders, "hosts", "hosts_and_groups", "groups"), "Choose who can record.")
-	check("recorderGroups", p.Recorders == "hosts" || len(p.RecorderGroups) > 0, "Choose at least one group.")
-	check("recordingAccess", oneOf(p.RecordingAccess, "meeting", "organizer", "organization"), "Choose who can open recordings.")
-	check("recordingMonths", p.RecordingMonths >= 0 && p.RecordingMonths <= 120, "Between 0 and 120 months.")
-	check("share", oneOf(p.Share, "everyone", "hosts"), "Choose everyone or hosts.")
-	check("chat", oneOf(p.Chat, "everyone", "hosts", "off"), "Choose an option.")
-	check("maxMinutes", p.MaxMinutes >= 15 && p.MaxMinutes <= MaxMinutesLimit, "Between 15 minutes and 24 hours.")
-	check("maxPeople", p.MaxPeople >= 2 && p.MaxPeople <= MaxPeopleCeiling, "Between 2 and 1000.")
-	check("e2ee", oneOf(p.E2EE, "off", "available", "required"), "Choose an option.")
-	check("captionPeople", oneOf(p.CaptionPeople, "everyone", "members"), "Choose an option.")
+	check("creators", oneOf(p.Creators, "everyone", "groups"), "invalid")
+	check("creatorGroups", p.Creators != "groups" || len(p.CreatorGroups) > 0, "choose_group")
+	check("linkJoin", oneOf(p.LinkJoin, "org_and_guests", "org", "invited"), "invalid")
+	check("repeatMonths", p.RepeatMonths >= 0 && p.RepeatMonths <= 60, "range")
+	check("orgWaitingRoom", oneOf(p.OrgWaitingRoom, "organizer", "always", "never"), "invalid")
+	check("recorders", oneOf(p.Recorders, "hosts", "hosts_and_groups", "groups"), "invalid")
+	check("recorderGroups", p.Recorders == "hosts" || len(p.RecorderGroups) > 0, "choose_group")
+	check("recordingAccess", oneOf(p.RecordingAccess, "meeting", "organizer", "organization"), "invalid")
+	check("recordingMonths", p.RecordingMonths >= 0 && p.RecordingMonths <= 120, "range")
+	check("share", oneOf(p.Share, "everyone", "hosts"), "invalid")
+	check("chat", oneOf(p.Chat, "everyone", "hosts", "off"), "invalid")
+	check("maxMinutes", p.MaxMinutes >= 15 && p.MaxMinutes <= MaxMinutesLimit, "range")
+	check("maxPeople", p.MaxPeople >= 2 && p.MaxPeople <= MaxPeopleCeiling, "range")
+	check("e2ee", oneOf(p.E2EE, "off", "available", "required"), "invalid")
+	check("captionPeople", oneOf(p.CaptionPeople, "everyone", "members"), "invalid")
 	for _, l := range p.CaptionLangs {
-		check("captionLangs", oneOf(l, "ar", "en"), "Arabic and English only.")
+		check("captionLangs", oneOf(l, "ar", "en"), "invalid")
 	}
-	check("captionLangs", !p.Captions || len(p.CaptionLangs) > 0, "Choose at least one language.")
+	check("captionLangs", !p.Captions || len(p.CaptionLangs) > 0, "choose_language")
 	for _, gs := range [][]string{p.CreatorGroups, p.RecorderGroups, p.E2EEGroups} {
 		if len(gs) > 200 {
-			bad["groups"] = "Too many groups."
+			bad["groups"] = "too_many"
 		}
 	}
 	return bad

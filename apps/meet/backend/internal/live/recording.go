@@ -69,6 +69,7 @@ func (r *Room) recordOn(node Node) {
 	r.rec.node = node.ID
 	r.rec.part++
 	r.rec.view.State = "starting"
+	r.uses("recording")
 	r.broadcast("", out{T: "recording", Extra: r.rec.view})
 	r.cfg.Recorder.Start(r, node, r.rec.by, r.rec.part)
 }

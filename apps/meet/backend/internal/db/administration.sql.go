@@ -47,22 +47,23 @@ func (q *Queries) CreateRelay(ctx context.Context, arg CreateRelayParams) (Relay
 }
 
 const createServer = `-- name: CreateServer :one
-INSERT INTO media_servers (id, name, url, api_url, api_key, api_secret, grp, priority, max_people, state)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, name, url, api_url, api_key, api_secret, grp, priority, max_people, state, tested_at, test, created_at, updated_at
+INSERT INTO media_servers (id, name, url, api_url, api_key, api_secret, grp, priority, max_people, state, metrics_url)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, name, url, api_url, api_key, api_secret, grp, priority, max_people, state, tested_at, test, created_at, updated_at, metrics_url
 `
 
 type CreateServerParams struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	Url       string    `json:"url"`
-	ApiUrl    string    `json:"apiUrl"`
-	ApiKey    string    `json:"apiKey"`
-	ApiSecret []byte    `json:"apiSecret"`
-	Grp       string    `json:"grp"`
-	Priority  int32     `json:"priority"`
-	MaxPeople int32     `json:"maxPeople"`
-	State     string    `json:"state"`
+	ID         uuid.UUID `json:"id"`
+	Name       string    `json:"name"`
+	Url        string    `json:"url"`
+	ApiUrl     string    `json:"apiUrl"`
+	ApiKey     string    `json:"apiKey"`
+	ApiSecret  []byte    `json:"apiSecret"`
+	Grp        string    `json:"grp"`
+	Priority   int32     `json:"priority"`
+	MaxPeople  int32     `json:"maxPeople"`
+	State      string    `json:"state"`
+	MetricsUrl string    `json:"metricsUrl"`
 }
 
 func (q *Queries) CreateServer(ctx context.Context, arg CreateServerParams) (MediaServer, error) {
@@ -77,6 +78,7 @@ func (q *Queries) CreateServer(ctx context.Context, arg CreateServerParams) (Med
 		arg.Priority,
 		arg.MaxPeople,
 		arg.State,
+		arg.MetricsUrl,
 	)
 	var i MediaServer
 	err := row.Scan(
@@ -94,6 +96,7 @@ func (q *Queries) CreateServer(ctx context.Context, arg CreateServerParams) (Med
 		&i.Test,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MetricsUrl,
 	)
 	return i, err
 }
@@ -123,7 +126,7 @@ func (q *Queries) DeleteServer(ctx context.Context, id uuid.UUID) (int64, error)
 }
 
 const getServer = `-- name: GetServer :one
-SELECT id, name, url, api_url, api_key, api_secret, grp, priority, max_people, state, tested_at, test, created_at, updated_at FROM media_servers WHERE id = $1
+SELECT id, name, url, api_url, api_key, api_secret, grp, priority, max_people, state, tested_at, test, created_at, updated_at, metrics_url FROM media_servers WHERE id = $1
 `
 
 func (q *Queries) GetServer(ctx context.Context, id uuid.UUID) (MediaServer, error) {
@@ -144,6 +147,7 @@ func (q *Queries) GetServer(ctx context.Context, id uuid.UUID) (MediaServer, err
 		&i.Test,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MetricsUrl,
 	)
 	return i, err
 }
@@ -192,7 +196,7 @@ func (q *Queries) ListRelays(ctx context.Context) ([]Relay, error) {
 }
 
 const listServers = `-- name: ListServers :many
-SELECT id, name, url, api_url, api_key, api_secret, grp, priority, max_people, state, tested_at, test, created_at, updated_at FROM media_servers ORDER BY priority, name
+SELECT id, name, url, api_url, api_key, api_secret, grp, priority, max_people, state, tested_at, test, created_at, updated_at, metrics_url FROM media_servers ORDER BY priority, name
 `
 
 func (q *Queries) ListServers(ctx context.Context) ([]MediaServer, error) {
@@ -219,6 +223,7 @@ func (q *Queries) ListServers(ctx context.Context) ([]MediaServer, error) {
 			&i.Test,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.MetricsUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -247,7 +252,7 @@ func (q *Queries) PutSetting(ctx context.Context, arg PutSettingParams) error {
 }
 
 const setServerState = `-- name: SetServerState :one
-UPDATE media_servers SET state = $1, updated_at = now() WHERE id = $2 RETURNING id, name, url, api_url, api_key, api_secret, grp, priority, max_people, state, tested_at, test, created_at, updated_at
+UPDATE media_servers SET state = $1, updated_at = now() WHERE id = $2 RETURNING id, name, url, api_url, api_key, api_secret, grp, priority, max_people, state, tested_at, test, created_at, updated_at, metrics_url
 `
 
 type SetServerStateParams struct {
@@ -273,6 +278,7 @@ func (q *Queries) SetServerState(ctx context.Context, arg SetServerStateParams) 
 		&i.Test,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MetricsUrl,
 	)
 	return i, err
 }
@@ -326,20 +332,21 @@ func (q *Queries) UpdateRelay(ctx context.Context, arg UpdateRelayParams) (Relay
 
 const updateServer = `-- name: UpdateServer :one
 UPDATE media_servers SET name = $1, url = $2, api_url = $3, api_key = $4, api_secret = $5,
-  grp = $6, priority = $7, max_people = $8, updated_at = now()
-WHERE id = $9 RETURNING id, name, url, api_url, api_key, api_secret, grp, priority, max_people, state, tested_at, test, created_at, updated_at
+  grp = $6, priority = $7, max_people = $8, metrics_url = $9, updated_at = now()
+WHERE id = $10 RETURNING id, name, url, api_url, api_key, api_secret, grp, priority, max_people, state, tested_at, test, created_at, updated_at, metrics_url
 `
 
 type UpdateServerParams struct {
-	Name      string    `json:"name"`
-	Url       string    `json:"url"`
-	ApiUrl    string    `json:"apiUrl"`
-	ApiKey    string    `json:"apiKey"`
-	ApiSecret []byte    `json:"apiSecret"`
-	Grp       string    `json:"grp"`
-	Priority  int32     `json:"priority"`
-	MaxPeople int32     `json:"maxPeople"`
-	ID        uuid.UUID `json:"id"`
+	Name       string    `json:"name"`
+	Url        string    `json:"url"`
+	ApiUrl     string    `json:"apiUrl"`
+	ApiKey     string    `json:"apiKey"`
+	ApiSecret  []byte    `json:"apiSecret"`
+	Grp        string    `json:"grp"`
+	Priority   int32     `json:"priority"`
+	MaxPeople  int32     `json:"maxPeople"`
+	MetricsUrl string    `json:"metricsUrl"`
+	ID         uuid.UUID `json:"id"`
 }
 
 func (q *Queries) UpdateServer(ctx context.Context, arg UpdateServerParams) (MediaServer, error) {
@@ -352,6 +359,7 @@ func (q *Queries) UpdateServer(ctx context.Context, arg UpdateServerParams) (Med
 		arg.Grp,
 		arg.Priority,
 		arg.MaxPeople,
+		arg.MetricsUrl,
 		arg.ID,
 	)
 	var i MediaServer
@@ -370,6 +378,7 @@ func (q *Queries) UpdateServer(ctx context.Context, arg UpdateServerParams) (Med
 		&i.Test,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MetricsUrl,
 	)
 	return i, err
 }

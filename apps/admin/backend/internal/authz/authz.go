@@ -198,6 +198,13 @@ func (a *Actor) CanIn(area Area, action Action, department *uuid.UUID) error {
 	return nil
 }
 
+// MeetWatch is watching and hearing meetings. Only the built-in supervisor role holds it; administrators don't.
+const MeetWatch Area = "meet_watch"
+
+// Holds reports whether a role gives the action, whatever its conditions ask for at this moment (a fresh sign-in, a
+// trusted network): what someone may be shown, not what they may do now.
+func (a *Actor) Holds(area Area, action Action) bool { return len(a.grants[cell{area, action}]) > 0 }
+
 // Permission is one cell of a role with its reach.
 type Permission struct {
 	Area   Area   `json:"area"`
@@ -209,7 +216,13 @@ type Permission struct {
 // that they do not hold at the same or a wider reach.
 func (a *Actor) CanGrant(perms []Permission, department *uuid.UUID) error {
 	for _, p := range perms {
-		r, err := a.can(p.Area, p.Action, false)
+		area, action := p.Area, p.Action
+		if area == MeetWatch {
+			// Nobody who gives this has it. Whoever may change roles everywhere may name a supervisor, though never
+			// themselves (see directory.Assign), and a second supervisor approves every use.
+			area, action, department = "roles", Change, nil
+		}
+		r, err := a.can(area, action, false)
 		if err != nil {
 			if err == errNetwork || err == errFresh {
 				return err

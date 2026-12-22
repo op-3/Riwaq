@@ -111,6 +111,45 @@ func TestPlacement(t *testing.T) {
 	}
 }
 
+// A media server that crashed and is back lists the meetings it had, with their people, and can't end them.
+func TestLeftoverRoomsDontUseCapacity(t *testing.T) {
+	for _, own := range []bool{true, false} {
+		f := &fakeLiveKit{}
+		f.up.Store(true)
+		srv := httptest.NewServer(f)
+		defer srv.Close()
+		p := NewPlacement()
+		p.Set([]NodeConfig{{Server: Server{ID: "a", URL: "wss://a", API: srv.URL, Key: key, Secret: secret}, Name: "A", MaxPeople: 4, State: Active, Own: own}})
+		people := func() int { return p.Snapshot()[0].Health.People }
+		p.check(t.Context())
+		if want := map[bool]int{true: 0, false: 3}[own]; people() != want {
+			t.Errorf("own %v: a room Meet did not place counts %d people, want %d", own, people(), want)
+		}
+		p.mu.Lock()
+		p.rooms["m1"] = "a"
+		p.mu.Unlock()
+		p.check(t.Context())
+		if people() != 3 {
+			t.Errorf("own %v: the meeting's people: %d", own, people())
+		}
+		p.mu.Lock()
+		p.down(p.nodes["a"], time.Now(), context.DeadlineExceeded)
+		p.mu.Unlock()
+		p.check(t.Context())
+		if people() != 0 || !p.Available() {
+			t.Errorf("own %v: a meeting that was moved off still counts %d people", own, people())
+		}
+		// Placed here again, it counts again.
+		if _, ok := p.Assign("m1"); !ok {
+			t.Fatal("not placed")
+		}
+		p.check(t.Context())
+		if people() != 3 {
+			t.Errorf("own %v: a meeting that came back counts %d people", own, people())
+		}
+	}
+}
+
 func TestOriginsForPages(t *testing.T) {
 	p := NewPlacement()
 	at := func(id, url, state string) NodeConfig {

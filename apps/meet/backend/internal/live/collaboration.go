@@ -61,6 +61,8 @@ type RoomState struct {
 	Recording RecordingView `json:"recording"`
 	// Captions: whether they are on, so that someone who comes in while they are knows it (and sends speech).
 	Captions CaptionsView `json:"captions"`
+	// Watched: a supervisor watches; everyone sees who, also those who come in meanwhile.
+	Watched *WatchView `json:"watched,omitempty"`
 }
 
 type poll struct {
@@ -119,7 +121,7 @@ func (q *poll) view(p *Peer) PollView {
 // state is the room's shared state for one person.
 func (r *Room) state(p *Peer) RoomState {
 	s := RoomState{Rules: r.rules, Chat: slices.Clone(r.chat), Polls: []PollView{}, Recording: r.rec.view,
-		Captions: r.captionsView(p)}
+		Captions: r.captionsView(p), Watched: r.Watched()}
 	if s.Chat == nil {
 		s.Chat = []ChatView{}
 	}

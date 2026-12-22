@@ -170,6 +170,7 @@ func (r *Room) moderate(p *Peer, m *In) bool {
 				return true
 			}
 			r.letIn(w)
+			r.note("admitted", w.Who.Name, map[string]any{"by": p.Who.Name, "guest": w.Who.Guest})
 			r.tellHosts()
 		}
 	case "admit_all":
@@ -178,7 +179,9 @@ func (r *Room) moderate(p *Peer, m *In) bool {
 				r.send(p, out{T: "refused", Reason: "full", ID: m.T})
 				break
 			}
-			r.letIn(r.lobby[id])
+			w := r.lobby[id]
+			r.letIn(w)
+			r.note("admitted", w.Who.Name, map[string]any{"by": p.Who.Name, "guest": w.Who.Guest})
 		}
 		r.tellHosts()
 	case "deny":
@@ -255,10 +258,8 @@ func (r *Room) End(by, why string) {
 		return
 	}
 	r.ended = true
-	if r.cfg.Events != nil {
-		r.cfg.Events.Ended(by, why)
-	}
 	r.endBreakouts(by, why)
+	r.StopWatch("ended")
 	if r.rec.view.State != "" {
 		r.cfg.Recorder.Stop(r, why)
 		r.rec = recording{}
@@ -275,10 +276,26 @@ func (r *Room) End(by, why string) {
 		default:
 		}
 		if r.cfg.Events != nil {
+			r.cfg.Events.Measured(p)
 			r.cfg.Events.Left(p, why)
 		}
 	}
 	r.order = nil
+	// People in the breakout rooms leave the meeting too: their page's own goodbye comes too late to count.
+	if r.bo != nil {
+		for k, p := range r.bo.away {
+			delete(r.bo.away, k)
+			delete(r.bo.where, k)
+			if r.cfg.Events != nil {
+				r.cfg.Events.Measured(p)
+				r.cfg.Events.Left(p, why)
+			}
+		}
+	}
+	// Last: what the people did in it is recorded first.
+	if r.cfg.Events != nil {
+		r.cfg.Events.Ended(by, why)
+	}
 }
 
 // timeLimit warns ten minutes before the longest meeting the organization allows, and ends it then.
@@ -321,6 +338,9 @@ func (r *Room) Expel(why func(Identity) string) {
 		if w := why(p.Who); w != "" {
 			r.leaveLobby(p, w)
 		}
+	}
+	if w := r.watch; w != nil && w.peer != nil && why(w.peer.Who) != "" {
+		r.StopWatch("no_access")
 	}
 	if r.bo != nil {
 		for _, c := range r.bo.children {

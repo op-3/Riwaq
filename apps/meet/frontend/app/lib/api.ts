@@ -19,6 +19,9 @@ export const api = createClient(`${base}api/v1`, () => signIn());
 /** A meeting's door works for people who are not signed in (guests): a 401 there is an answer, not a redirect. */
 export const door = createClient(`${base}api/v1/join`, () => {});
 
+/** A new ticket for a supervisor's page whose connection broke. */
+export const watchAgain = createClient(`${base}api/v1/watch`, () => {});
+
 export async function signOut() {
   const res = await fetch(`${base}auth/logout`, { method: "POST", credentials: "same-origin", headers: { "X-Riwaq-Request": "1" } });
   const body = (await res.json().catch(() => null)) as { redirect?: string } | null;

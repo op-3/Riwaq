@@ -7,6 +7,9 @@
 // upload ((n-1)² video streams for n people, see the server's HostNeedKbps), and adds one decode and encode of
 // delay, but it works in every browser and keeps one receiver's network from lowering what the others receive:
 // each receiver has its own connection and its own encoder adapting to it.
+//
+// Everyone sends the size that is passed on (leg.ts, FORWARDED): a larger picture would be decoded and scaled down by
+// the host for every receiver, and only the host would see it.
 
 import { Leg, type LegSignal } from "./leg";
 import { Levels } from "./levels";
@@ -69,7 +72,7 @@ export class Hosted implements Transport {
       state: () => {},
       quiet: () => this.ev.quiet(),
       broken: () => this.ev.failed(this.isHost ? "member_unreachable" : "host_unreachable"),
-    }, this.relayHosts, this.isHost ? this.streamKbps : undefined);
+    }, this.relayHosts, this.streamKbps);
     this.legs.set(id, leg);
     for (const [source, track] of this.local) if (track) void leg.send(source, track, kindOf(source));
     if (this.isHost) {

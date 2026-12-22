@@ -49,29 +49,29 @@ func (m *Media) Problems() map[string]string {
 	}
 	for _, a := range m.Allowed {
 		if !oneOf(a, "direct", "host", "sfu") {
-			bad["allowed"] = "Not a connection mode."
+			bad["allowed"] = "invalid"
 		}
 	}
 	if !oneOf(m.Default, "auto", "direct", "host", "sfu") || m.Default != "auto" && !slices.Contains(m.Allowed, m.Default) {
-		bad["default"] = "Choose Automatic or an allowed mode."
+		bad["default"] = "not_allowed"
 	}
 	if m.DirectMax < 2 || m.DirectMax > 4 {
-		bad["directMax"] = "Between 2 and 4."
+		bad["directMax"] = "range"
 	}
 	if m.HostMax < 3 || m.HostMax > 8 {
-		bad["hostMax"] = "Between 3 and 8."
+		bad["hostMax"] = "range"
 	}
 	if m.HostMinCores < 2 || m.HostMinCores > 64 || m.HostMinUplinkKbps < 1000 || m.HostStreamKbps < 150 || m.HostStreamKbps > 4000 {
-		bad["host"] = "Outside the possible range."
+		bad["host"] = "range"
 	}
 	if !slices.Contains([]int{360, 540, 720, 1080}, m.CameraHeight) {
-		bad["cameraHeight"] = "Choose a quality."
+		bad["cameraHeight"] = "invalid"
 	}
 	if !slices.Contains([]int{720, 1080, 1440}, m.ScreenHeight) || !slices.Contains([]int{5, 10, 15, 30}, m.ScreenFPS) {
-		bad["screen"] = "Choose a quality."
+		bad["screen"] = "invalid"
 	}
 	if m.MaxUploadKbps < 300 || m.MaxUploadKbps > 8000 {
-		bad["maxUploadKbps"] = "Between 0.3 and 8 Mbps."
+		bad["maxUploadKbps"] = "range"
 	}
 	return bad
 }

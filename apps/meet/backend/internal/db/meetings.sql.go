@@ -180,7 +180,7 @@ func (q *Queries) AddRecording(ctx context.Context, arg AddRecordingParams) (Rec
 }
 
 const attendance = `-- name: Attendance :many
-SELECT id, session_id, user_id, guest_id, name, role, joined_at, left_at, left_reason FROM attendance WHERE session_id = $1 ORDER BY joined_at, id
+SELECT id, session_id, user_id, guest_id, name, role, joined_at, left_at, left_reason, good_s, fair_s, poor_s, causes, relayed_s, rtt_ms, loss_pct, reconnects, network FROM attendance WHERE session_id = $1 ORDER BY joined_at, id
 `
 
 func (q *Queries) Attendance(ctx context.Context, sessionID uuid.UUID) ([]Attendance, error) {
@@ -202,6 +202,15 @@ func (q *Queries) Attendance(ctx context.Context, sessionID uuid.UUID) ([]Attend
 			&i.JoinedAt,
 			&i.LeftAt,
 			&i.LeftReason,
+			&i.GoodS,
+			&i.FairS,
+			&i.PoorS,
+			&i.Causes,
+			&i.RelayedS,
+			&i.RttMs,
+			&i.LossPct,
+			&i.Reconnects,
+			&i.Network,
 		); err != nil {
 			return nil, err
 		}
@@ -643,7 +652,7 @@ func (q *Queries) GetRecording(ctx context.Context, id uuid.UUID) (Recording, er
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, meeting_id, occurrence_start, started_at, ended_at, ended_by, ended_reason, peak, locked, cohosts, e2ee FROM sessions WHERE id = $1
+SELECT id, meeting_id, occurrence_start, started_at, ended_at, ended_by, ended_reason, peak, locked, cohosts, e2ee, modes, features FROM sessions WHERE id = $1
 `
 
 func (q *Queries) GetSession(ctx context.Context, id uuid.UUID) (Session, error) {
@@ -661,6 +670,8 @@ func (q *Queries) GetSession(ctx context.Context, id uuid.UUID) (Session, error)
 		&i.Locked,
 		&i.Cohosts,
 		&i.E2ee,
+		&i.Modes,
+		&i.Features,
 	)
 	return i, err
 }
@@ -946,7 +957,7 @@ func (q *Queries) ListInvitees(ctx context.Context, meetingID uuid.UUID) ([]Invi
 }
 
 const liveSession = `-- name: LiveSession :one
-SELECT id, meeting_id, occurrence_start, started_at, ended_at, ended_by, ended_reason, peak, locked, cohosts, e2ee FROM sessions WHERE meeting_id = $1 AND ended_at IS NULL
+SELECT id, meeting_id, occurrence_start, started_at, ended_at, ended_by, ended_reason, peak, locked, cohosts, e2ee, modes, features FROM sessions WHERE meeting_id = $1 AND ended_at IS NULL
 `
 
 func (q *Queries) LiveSession(ctx context.Context, meetingID uuid.UUID) (Session, error) {
@@ -964,6 +975,8 @@ func (q *Queries) LiveSession(ctx context.Context, meetingID uuid.UUID) (Session
 		&i.Locked,
 		&i.Cohosts,
 		&i.E2ee,
+		&i.Modes,
+		&i.Features,
 	)
 	return i, err
 }
@@ -1537,7 +1550,7 @@ func (q *Queries) SessionChat(ctx context.Context, sessionID uuid.UUID) ([]ChatM
 }
 
 const sessionsOf = `-- name: SessionsOf :many
-SELECT id, meeting_id, occurrence_start, started_at, ended_at, ended_by, ended_reason, peak, locked, cohosts, e2ee FROM sessions WHERE meeting_id = $1 ORDER BY started_at DESC LIMIT 100
+SELECT id, meeting_id, occurrence_start, started_at, ended_at, ended_by, ended_reason, peak, locked, cohosts, e2ee, modes, features FROM sessions WHERE meeting_id = $1 ORDER BY started_at DESC LIMIT 100
 `
 
 func (q *Queries) SessionsOf(ctx context.Context, meetingID uuid.UUID) ([]Session, error) {
@@ -1561,6 +1574,8 @@ func (q *Queries) SessionsOf(ctx context.Context, meetingID uuid.UUID) ([]Sessio
 			&i.Locked,
 			&i.Cohosts,
 			&i.E2ee,
+			&i.Modes,
+			&i.Features,
 		); err != nil {
 			return nil, err
 		}
@@ -1688,7 +1703,7 @@ func (q *Queries) SetRecordingState(ctx context.Context, arg SetRecordingStatePa
 const startSession = `-- name: StartSession :one
 INSERT INTO sessions (meeting_id, occurrence_start, e2ee) VALUES ($1, $2, $3)
 ON CONFLICT (meeting_id) WHERE ended_at IS NULL DO NOTHING
-RETURNING id, meeting_id, occurrence_start, started_at, ended_at, ended_by, ended_reason, peak, locked, cohosts, e2ee
+RETURNING id, meeting_id, occurrence_start, started_at, ended_at, ended_by, ended_reason, peak, locked, cohosts, e2ee, modes, features
 `
 
 type StartSessionParams struct {
@@ -1712,6 +1727,8 @@ func (q *Queries) StartSession(ctx context.Context, arg StartSessionParams) (Ses
 		&i.Locked,
 		&i.Cohosts,
 		&i.E2ee,
+		&i.Modes,
+		&i.Features,
 	)
 	return i, err
 }

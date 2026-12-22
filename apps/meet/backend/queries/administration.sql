@@ -12,13 +12,13 @@ SELECT * FROM media_servers ORDER BY priority, name;
 SELECT * FROM media_servers WHERE id = $1;
 
 -- name: CreateServer :one
-INSERT INTO media_servers (id, name, url, api_url, api_key, api_secret, grp, priority, max_people, state)
-VALUES (@id, @name, @url, @api_url, @api_key, @api_secret, @grp, @priority, @max_people, @state)
+INSERT INTO media_servers (id, name, url, api_url, api_key, api_secret, grp, priority, max_people, state, metrics_url)
+VALUES (@id, @name, @url, @api_url, @api_key, @api_secret, @grp, @priority, @max_people, @state, @metrics_url)
 RETURNING *;
 
 -- name: UpdateServer :one
 UPDATE media_servers SET name = @name, url = @url, api_url = @api_url, api_key = @api_key, api_secret = @api_secret,
-  grp = @grp, priority = @priority, max_people = @max_people, updated_at = now()
+  grp = @grp, priority = @priority, max_people = @max_people, metrics_url = @metrics_url, updated_at = now()
 WHERE id = @id RETURNING *;
 
 -- name: SetServerState :one

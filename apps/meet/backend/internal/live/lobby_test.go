@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -16,13 +17,14 @@ type seen struct {
 }
 
 type recorder struct {
-	said   []string
-	mu     sync.Mutex
-	joined []string
-	left   []string
-	locked []bool
-	cohost [][]string
-	ended  []string
+	noted, measured []string
+	said            []string
+	mu              sync.Mutex
+	joined          []string
+	left            []string
+	locked          []bool
+	cohost          [][]string
+	ended           []string
 }
 
 func (e *recorder) Joined(p *Peer) {
@@ -46,6 +48,21 @@ func (e *recorder) Ended(by, why string) {
 	e.mu.Lock()
 	e.ended = append(e.ended, by+":"+why)
 	e.mu.Unlock()
+}
+func (e *recorder) Noted(kind, name string, data map[string]any) {
+	e.mu.Lock()
+	e.noted = append(e.noted, kind+":"+name)
+	e.mu.Unlock()
+}
+func (e *recorder) Measured(p *Peer) {
+	e.mu.Lock()
+	e.measured = append(e.measured, p.Visit())
+	e.mu.Unlock()
+}
+func (e *recorder) has(note string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Contains(e.noted, note)
 }
 func (e *recorder) snapshot() seen {
 	e.mu.Lock()

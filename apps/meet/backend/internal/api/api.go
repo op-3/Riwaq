@@ -90,6 +90,7 @@ func (s *Server) Handler() http.Handler {
 	r.Get("/api/v1/live", httpx.Handler(s.live))
 	r.Group(func(r chi.Router) {
 		r.Use(httpx.SameOrigin(s.PublicURL))
+		r.With(s.meetOn).Post("/api/v1/watch/again", httpx.Handler(s.watchAgain))
 		if s.Sessions != nil {
 			r.Get("/auth/login", httpx.Handler(s.Sessions.Login))
 			r.Get("/auth/callback", httpx.Handler(s.Sessions.Callback))
@@ -206,14 +207,14 @@ func (s *Server) visitor(r *http.Request) (meetings.Visitor, error) {
 		id, key = ses.UserID, ses.Key()
 	}
 	if u, err := uuid.Parse(id); err == nil {
-		return meetings.Visitor{UserID: &u, Session: key}, nil
+		return meetings.Visitor{UserID: &u, Session: key, Addr: limit.ClientIP(r, s.Proxies)}, nil
 	}
 	if c, err := r.Cookie(guestCookie(chi.URLParam(r, "code"))); err == nil {
 		g, err := s.Meetings.GuestFor(r.Context(), c.Value)
 		if err != nil {
 			return meetings.Visitor{}, err
 		}
-		return meetings.Visitor{Guest: g}, nil
+		return meetings.Visitor{Guest: g, Addr: limit.ClientIP(r, s.Proxies)}, nil
 	}
 	return meetings.Visitor{}, nil
 }
@@ -293,6 +294,25 @@ func (s *Server) ticket(w http.ResponseWriter, r *http.Request) error {
 		breakout = n
 	}
 	t, err := s.Meetings.Ticket(r.Context(), chi.URLParam(r, "code"), v, breakout)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"ticket": t})
+	return nil
+}
+
+// watchAgain reconnects a supervisor's page, which proves itself with the code of its last welcome.
+func (s *Server) watchAgain(w http.ResponseWriter, r *http.Request) error {
+	if err := s.Limits.Allow(r.Context(), limit.Ticket, s.ip(r)); err != nil {
+		return err
+	}
+	var in struct {
+		Resume string `json:"resume"`
+	}
+	if err := httpx.Decode(w, r, &in); err != nil {
+		return err
+	}
+	t, err := s.Meetings.Rooms.WatchAgain(r.Context(), in.Resume)
 	if err != nil {
 		return err
 	}

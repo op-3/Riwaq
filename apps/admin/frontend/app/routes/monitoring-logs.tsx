@@ -191,7 +191,7 @@ function ExportLogs({ sources, settings: s, from, to, onClose }: { sources: Sour
       footer={<><Button kind="ghost" onClick={onClose}>{written === null ? t("shell.cancel") : t("shell.close")}</Button><Button type="submit" icon="download" loading={busy}>{t("logs.export")}</Button></>}>
       {failure}
       {written !== null && <p role="status" className="mb-12 text-small">{t("logs.written", { n: format.number(written) })}</p>}
-      <div className="grid gap-12 sm:grid-cols-2">
+      <div className="grid gap-12 md:grid-cols-2">
         <Field label={t("logs.from")}><TextInput type="datetime-local" value={start} max={end} onChange={(e) => setStart(e.target.value)} required /></Field>
         <Field label={t("logs.to")}><TextInput type="datetime-local" value={end} min={start} onChange={(e) => setEnd(e.target.value)} required /></Field>
       </div>

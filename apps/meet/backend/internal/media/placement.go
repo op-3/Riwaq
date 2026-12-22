@@ -1,8 +1,10 @@
 package media
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -28,8 +30,11 @@ type NodeConfig struct {
 	Priority  int // lower is tried first
 	MaxPeople int // capacity an administrator set from measurements; 0: no new meetings until it is set
 	State     string
+	Metrics   string // where its own figures are read; empty: they are not
 	// Records: Egress runs beside it and writes into Meet's recordings directory.
 	Records bool
+	// Own: installed with Meet and used by nothing else, so every room on it is one Meet placed.
+	Own bool
 }
 
 // Health is what Meet last saw of a server.
@@ -41,22 +46,55 @@ type Health struct {
 	Rooms    int       `json:"rooms"`
 	People   int       `json:"people"`
 	Error    string    `json:"error,omitempty"`
+	Usage    *Usage    `json:"usage,omitempty"` // none: not measured
 }
 
 type node struct {
-	cfg    NodeConfig
-	health Health
+	cfg      NodeConfig
+	health   Health
+	counters counters // the last reading of its figures
+	// lost: meetings moved off when it stopped answering. A LiveKit server with a Redis lists them, with the people
+	// they had, after it is back, and can't end them ("could not find object"): they must not use up its capacity.
+	lost map[string]bool
 }
 
-// Placement keeps every meeting on one media server and chooses that server when the meeting first needs one:
-// the active, answering server of lowest priority that has room, least loaded first. Members of one meeting are
-// never spread over several servers.
+// Group is the media servers of one place and the networks whose people should use them.
+type Group struct {
+	Name     string
+	Networks []netip.Prefix
+	Fallback string // the group used when this one is full or down
+	Others   bool   // for guests and people from any other network
+}
+
+// How a server is chosen for a meeting.
+const (
+	Closest = "closest" // the group most of its people's networks belong to, then its fallback, then any; least busy first
+	Least   = "least"   // the least busy
+	Fixed   = "fixed"   // by priority, then the least busy
+)
+
+// Happened is something about a server that administrators see in its history.
+type Happened struct {
+	Server, Name string
+	Kind         string // down, up, moved, drained
+	Meetings     int    // moved: how many
+}
+
+// Placement keeps every meeting on one media server and chooses that server when the meeting first needs one, among
+// the active, answering servers that have room (see Closest, Least, Fixed). Members of one meeting are never spread
+// over several servers.
 type Placement struct {
 	mu    sync.Mutex
 	nodes map[string]*node
 	rooms map[string]string // room -> server ID
 	// recording: rooms that must go to a server that records, when they are placed
 	recording map[string]bool
+	groups    []Group
+	how       string
+	near      map[string]string // room -> the group its people are closest to
+	drained   map[string]bool   // draining servers already reported as empty
+	// Tell is told what happened to servers; it must not block.
+	Tell func(Happened)
 	// People is how many participants a new meeting is counted as, until the server reports its real number.
 	People int
 	// Moved is told about meetings whose server stopped answering or was put into maintenance.
@@ -65,7 +103,7 @@ type Placement struct {
 }
 
 func NewPlacement() *Placement {
-	return &Placement{nodes: map[string]*node{}, rooms: map[string]string{}, recording: map[string]bool{}, People: 2, Log: slog.Default()}
+	return &Placement{nodes: map[string]*node{}, rooms: map[string]string{}, recording: map[string]bool{}, near: map[string]string{}, drained: map[string]bool{}, how: Closest, People: 2, Log: slog.Default()}
 }
 
 // Set replaces the list of servers (after an administrator changed it). Health already known is kept.
@@ -76,7 +114,7 @@ func (p *Placement) Set(cfgs []NodeConfig) {
 	for _, c := range cfgs {
 		n := &node{cfg: c}
 		if old := p.nodes[c.ID]; old != nil {
-			n.health = old.health
+			n.health, n.counters, n.lost = old.health, old.counters, old.lost
 		}
 		next[c.ID] = n
 	}
@@ -119,31 +157,100 @@ func (p *Placement) usable(n *node, extra int) bool {
 	return n.cfg.State == Active && n.health.Up && n.cfg.MaxPeople > 0 && n.health.People+extra <= n.cfg.MaxPeople
 }
 
-func (p *Placement) pick(recording bool) *node {
+func (p *Placement) pick(recording bool, near string) *node {
 	var best *node
+	busy := func(n *node) float64 { return float64(n.health.People) / float64(n.cfg.MaxPeople) }
+	rank := func(n *node) int {
+		switch p.how {
+		case Fixed:
+			return n.cfg.Priority
+		case Closest:
+			return p.distance(near, n.cfg.Group)
+		}
+		return 0
+	}
 	for _, n := range p.nodes {
 		if !p.usable(n, p.People) || recording && !n.cfg.Records {
 			continue
 		}
-		if best == nil || n.cfg.Priority < best.cfg.Priority ||
-			n.cfg.Priority == best.cfg.Priority && float64(n.health.People)/float64(n.cfg.MaxPeople) < float64(best.health.People)/float64(best.cfg.MaxPeople) {
+		// The last comparison only makes the choice the same every time.
+		if best == nil || cmp.Or(cmp.Compare(rank(n), rank(best)), cmp.Compare(busy(n), busy(best)), cmp.Compare(n.cfg.Priority, best.cfg.Priority),
+			cmp.Compare(n.cfg.ID, best.cfg.ID)) < 0 {
 			best = n
 		}
 	}
 	return best
 }
 
+// distance is how far a group is from the one a meeting's people are closest to: itself, its fallback, their
+// fallback in turn, then every other group.
+func (p *Placement) distance(from, to string) int {
+	if from == "" {
+		return 0 // no group is closer: the least busy
+	}
+	at := from
+	for d := range len(p.groups) {
+		if at == to {
+			return d
+		}
+		i := slices.IndexFunc(p.groups, func(g Group) bool { return g.Name == at })
+		if i < 0 || p.groups[i].Fallback == "" {
+			break
+		}
+		at = p.groups[i].Fallback
+	}
+	return len(p.groups) + 1
+}
+
+// Choose sets how servers are chosen, and the groups.
+func (p *Placement) Choose(how string, groups []Group) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.how, p.groups = how, groups
+}
+
+// GroupOf is the group an address belongs to: the narrowest network that holds it, or the group for all others.
+func (p *Placement) GroupOf(a netip.Addr, guest bool) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	name, bits, others := "", -1, ""
+	for _, g := range p.groups {
+		if g.Others {
+			others = g.Name
+		}
+		for _, n := range g.Networks {
+			if !guest && n.Contains(a.Unmap()) && n.Bits() > bits {
+				name, bits = g.Name, n.Bits()
+			}
+		}
+	}
+	return cmp.Or(name, others)
+}
+
+// Near says which group the room's people are closest to, for when it is placed.
+func (p *Placement) Near(room, group string) {
+	p.mu.Lock()
+	p.near[room] = group
+	p.mu.Unlock()
+}
+
+func (p *Placement) tell(h Happened) {
+	if p.Tell != nil {
+		p.Tell(h)
+	}
+}
+
 func (p *Placement) Available() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.pick(false) != nil
+	return p.pick(false, "") != nil
 }
 
 // CanRecord reports whether a server that records could take a meeting now.
 func (p *Placement) CanRecord() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.pick(true) != nil
+	return p.pick(true, "") != nil
 }
 
 // HasRecorder reports whether any server records, whatever its state now: recording is offered at all.
@@ -173,7 +280,7 @@ func (p *Placement) Assign(room string) (live.Node, bool) {
 			return live.Node{ID: id, URL: n.cfg.URL}, true
 		}
 	}
-	n := p.pick(p.recording[room])
+	n := p.pick(p.recording[room], p.near[room])
 	if n == nil {
 		return live.Node{}, false
 	}
@@ -187,6 +294,7 @@ func (p *Placement) Assign(room string) (live.Node, bool) {
 // down takes a server out of use and returns the meetings that were on it. p.mu is held.
 func (p *Placement) down(n *node, now time.Time, err error) []string {
 	h := &n.health
+	was := h.Up
 	if h.Up || h.Since.IsZero() {
 		h.Since = now
 	}
@@ -196,9 +304,19 @@ func (p *Placement) down(n *node, now time.Time, err error) []string {
 		if id == n.cfg.ID {
 			delete(p.rooms, room)
 			moved = append(moved, room)
+			if n.lost == nil {
+				n.lost = map[string]bool{}
+			}
+			n.lost[room] = true
 		}
 	}
 	p.Log.Warn("media server down", "server", n.cfg.ID, "error", err)
+	if was {
+		p.tell(Happened{Server: n.cfg.ID, Name: n.cfg.Name, Kind: "down"})
+	}
+	if len(moved) > 0 {
+		p.tell(Happened{Server: n.cfg.ID, Name: n.cfg.Name, Kind: "moved", Meetings: len(moved)})
+	}
 	return moved
 }
 
@@ -243,6 +361,7 @@ func (p *Placement) Release(room string) {
 	defer p.mu.Unlock()
 	delete(p.rooms, room)
 	delete(p.recording, room)
+	delete(p.near, room)
 }
 
 // ServerByID is a server by its ID, and whether it records: a recording outlives its room while Egress finishes.
@@ -366,18 +485,44 @@ func (p *Placement) check(ctx context.Context) {
 			}
 		} else {
 			if !h.Up {
+				if !h.Since.IsZero() { // not the first time it is seen since Meet started
+					p.tell(Happened{Server: n.cfg.ID, Name: n.cfg.Name, Kind: "up"})
+				}
 				h.Since = now
 			}
 			h.Up, h.Failures, h.Error = true, 0, ""
-			h.Rooms, h.People = len(res.rooms), 0
-			for _, n := range res.rooms {
-				h.People += n
+			h.Rooms, h.People = 0, 0
+			for room, people := range res.rooms {
+				if p.rooms[room] == res.id {
+					delete(n.lost, room) // placed here again
+				} else if n.cfg.Own || n.lost[room] {
+					continue
+				}
+				h.Rooms++
+				h.People += people
+			}
+			for room := range n.lost {
+				if _, listed := res.rooms[room]; !listed {
+					delete(n.lost, room)
+				}
 			}
 			// Rooms placed here that the server does not know yet count as their first people.
+			placed := 0
 			for room, id := range p.rooms {
-				if _, ok := res.rooms[room]; id == res.id && !ok {
+				if id != res.id {
+					continue
+				}
+				placed++
+				if _, ok := res.rooms[room]; !ok {
 					h.People += p.People
 				}
+			}
+			// A draining server without meetings may be restarted: said once.
+			if empty := n.cfg.State == Draining && placed == 0 && h.Rooms == 0; !empty {
+				delete(p.drained, res.id)
+			} else if !p.drained[res.id] {
+				p.drained[res.id] = true
+				p.tell(Happened{Server: n.cfg.ID, Name: n.cfg.Name, Kind: "drained"})
 			}
 		}
 		p.mu.Unlock()
