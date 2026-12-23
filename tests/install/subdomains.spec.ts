@@ -78,4 +78,5 @@ test("Riwaq with an address for each app is set up, and people meet in it", asyn
   const port = `${env("RIWAQ_MEDIA_IP")}:7882`;
   await expect.poll(async () => (await answered(omar)).some((p) => p.startsWith("relay/") && p.endsWith(`>${port}`)), { timeout: 20_000 }).toBe(true);
   await page.screenshot({ path: `${env("RIWAQ_SESSION")}-subdomains.png` });
+  await page.context().storageState({ path: env("RIWAQ_SESSION") }); // for looking at a server that is kept (KEEP=1)
 });
