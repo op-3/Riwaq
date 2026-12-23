@@ -116,9 +116,9 @@ func TestUpkeepBackup(t *testing.T) {
 	if b.Rows["riwaq_upkeep_probe"]["public.probe"] != 1 || len(b.Rows["riwaq_admin"]) == 0 {
 		t.Fatalf("the backup does not hold the databases: %+v", b.Rows)
 	}
-	// Drive, installed by setup, holds the one file scripts/upkeep-test.sh put in its store.
-	if b.Objects != 1 {
-		t.Fatalf("the backup holds %d stored files of Drive, not 1", b.Objects)
+	// Drive, installed by setup, holds the files scripts/upkeep-test.sh counted.
+	if want := os.Getenv("UPKEEP_OBJECTS"); fmt.Sprint(b.Objects) != want {
+		t.Fatalf("the backup holds %d stored files of Drive, not %s", b.Objects, want)
 	}
 	note(t, "backup", b.ID)
 }

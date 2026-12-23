@@ -131,7 +131,7 @@ it() {
   docker exec "$name" docker run --rm --label riwaq.env=install-test --network none --user 65532:65532 \
     -v /bundle/upkeep/bin:/t:ro -v /opt/riwaq/run:/run/riwaq -v /opt/riwaq/secrets/agent-token:/token:ro -v /root/upkeep-out:/out \
     -e AGENT_SOCKET=/run/riwaq/agent.sock -e AGENT_TOKEN_FILE=/token -e UPKEEP_OUT=/out \
-    -e UPKEEP_FROM=$from -e UPKEEP_TO=$to -e UPKEEP_BAD=$bad -e UPKEEP_PACKAGE=$pkg -e UPKEEP_TAMPERED=$tampered \
+    -e UPKEEP_FROM=$from -e UPKEEP_TO=$to -e UPKEEP_BAD=$bad -e UPKEEP_OBJECTS="${objects:-}" -e UPKEEP_PACKAGE=$pkg -e UPKEEP_TAMPERED=$tampered \
     alpine:3.25.1 /t/upkeep.test -test.run "^$1\$" -test.count=1 -test.v -test.timeout 40m
 }
 psql() { on "docker exec riwaq-postgres-1 psql -U postgres -tAc \"$1\" ${2:-postgres}"; }
@@ -144,6 +144,11 @@ psql "CREATE TABLE probe (v int); INSERT INTO probe VALUES (1)" riwaq_upkeep_pro
 dc() { echo "docker compose -p riwaq --project-directory /opt/riwaq -f /opt/riwaq/compose.yaml --env-file /opt/riwaq/config/riwaq.env --env-file /opt/riwaq/secrets/secrets.env --profile drive $1"; }
 object=objects/0190a0b2-0000-7000-8000-0000000c0ffe
 on "mkdir -p /root/probe/objects && printf 'a file kept in Drive' >/root/probe/$object && tar -C /root/probe -cf - $object | $(dc "run --rm --no-deps -T drive objects import")"
+# What Drive holds, by content: this file, and what the installation's own test left (a recorded meeting).
+stored() { on "$(dc "run --rm --no-deps -T drive objects export") 2>/dev/null | tar -xf - --to-command='echo \"\$TAR_FILENAME \$(sha256sum)\"' | sort"; }
+kept="$(stored)"; echo "$kept"
+[ "$(echo "$kept" | wc -l)" -ge 2 ] && echo "$kept" | grep -q "$object" || { echo "Drive does not hold the recorded meeting and the test's file"; exit 1; }
+objects="$(echo "$kept" | wc -l)"
 it TestUpkeepBackup
 # The store's disk is lost: its containers and its volume go, on this disposable server only.
 on "$(dc "rm --stop --force drive rustfs") && docker volume rm riwaq_storage >/dev/null"
@@ -153,6 +158,7 @@ it TestUpkeepRestore
 [ "$(psql "SELECT v FROM probe" riwaq_upkeep_probe)" = 1 ] || { echo "the restore did not bring the database back"; exit 1; }
 on '! grep -q "changed after the backup" /opt/riwaq/caddy/common.caddy' || { echo "the restore did not bring the files back"; exit 1; }
 [ "$(on "$(dc "run --rm --no-deps -T drive objects export") | tar -xOf - $object")" = "a file kept in Drive" ] || { echo "the restore did not bring Drive's files back"; exit 1; }
+[ "$(stored)" = "$kept" ] || { echo "the restore did not bring every stored file back unchanged"; exit 1; }
 echo "restore brought the database, the files and Drive's stored files back"
 # The restore put Admin's log back as it was in the backup; Admin writes the restore into it again, once, naming
 # the backup that holds what was recorded in between.
