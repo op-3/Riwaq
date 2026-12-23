@@ -65,10 +65,15 @@ var (
 // Trusted are the organization's own certificate authorities, beside the public ones. Nil: the public ones only.
 var Trusted *trust.Store
 
-func relayError(err error) string {
+// CertificateRefused reports whether a connection failed because the other end's certificate isn't trusted.
+func CertificateRefused(err error) bool {
 	var cert *tls.CertificateVerificationError
 	var unknown x509.UnknownAuthorityError
 	var host x509.HostnameError
+	return errors.As(err, &cert) || errors.As(err, &unknown) || errors.As(err, &host)
+}
+
+func relayError(err error) string {
 	var ne net.Error
 	switch {
 	case errors.Is(err, errRelayURL):
@@ -77,7 +82,7 @@ func relayError(err error) string {
 		return "credentials_refused"
 	case errors.Is(err, errRelayAnswer):
 		return "server_error"
-	case errors.As(err, &cert), errors.As(err, &unknown), errors.As(err, &host):
+	case CertificateRefused(err):
 		return "certificate"
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
 		return "timeout"

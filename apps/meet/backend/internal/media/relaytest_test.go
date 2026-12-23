@@ -11,6 +11,8 @@ import (
 	"encoding/hex"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -122,5 +124,18 @@ func TestRelayTest(t *testing.T) {
 		if r.OK || r.Error != "credentials_refused" {
 			t.Errorf("a wrong secret: %+v", r)
 		}
+	}
+}
+
+// A private authority nobody trusts yet is named as the reason, for a media server as for a relay.
+func TestAnUntrustedCertificateIsNamed(t *testing.T) {
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	defer srv.Close()
+	_, err := http.Get(srv.URL)
+	if err == nil || !CertificateRefused(err) {
+		t.Fatalf("got %v", err)
+	}
+	if CertificateRefused(context.DeadlineExceeded) {
+		t.Fatal("a server that is slow is not a certificate problem")
 	}
 }

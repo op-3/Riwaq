@@ -185,13 +185,12 @@ type Out struct {
 }
 
 type event struct {
-	join   *joinReq
-	gone   *Peer
-	conn   <-chan []byte
-	msg    *In
-	from   *Peer
-	expire *Peer
-	ask    func(*Room)
+	join *joinReq
+	gone *Peer
+	conn <-chan []byte
+	msg  *In
+	from *Peer
+	ask  func(*Room)
 }
 
 type joinReq struct {

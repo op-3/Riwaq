@@ -457,6 +457,8 @@ func testError(err error) string {
 		return "server_error"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
+	case media.CertificateRefused(err):
+		return "certificate"
 	default:
 		return "unreachable"
 	}

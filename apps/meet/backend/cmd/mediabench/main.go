@@ -156,7 +156,7 @@ func (b *bench) ticket(w http.ResponseWriter, r *http.Request) {
 func (b *bench) live(w http.ResponseWriter, r *http.Request) {
 	t, ok := b.tickets.Use(r.URL.Query().Get("ticket"))
 	if !ok {
-		http.Error(w, "ticket", 403)
+		http.Error(w, "ticket", http.StatusForbidden)
 		return
 	}
 	if err := live.Serve(w, r, t); err != nil {
@@ -221,12 +221,12 @@ func (b *bench) record(w http.ResponseWriter, r *http.Request) {
 		b.mu.Unlock()
 		srv, ok := b.place.Server(room.ID())
 		if !ok || id == "" {
-			http.Error(w, "not recording", 409)
+			http.Error(w, "not recording", http.StatusConflict)
 			return
 		}
 		info, err := srv.StopRecording(ctx, id)
 		if err != nil {
-			http.Error(w, err.Error(), 502)
+			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
 		writeJSON(w, info)
@@ -244,7 +244,7 @@ func (b *bench) record(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(time.Second)
 	}
 	if srv == nil {
-		http.Error(w, "the meeting did not move to the server", 504)
+		http.Error(w, "the meeting did not move to the server", http.StatusGatewayTimeout)
 		return
 	}
 	// As Meet does: the people are still connecting to the server, so Egress is asked again for a while.
@@ -257,7 +257,7 @@ func (b *bench) record(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(2 * time.Second)
 	}
 	if err != nil {
-		http.Error(w, err.Error(), 502)
+		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
 	b.mu.Lock()

@@ -38,7 +38,7 @@ const recordedSize = 20<<20 + 12345 // three of Drive's 8 MiB parts
 
 func (f *fakeEgress) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") == "" {
-		http.Error(w, "no", 401)
+		http.Error(w, "no", http.StatusUnauthorized)
 		return
 	}
 	f.mu.Lock()
@@ -83,7 +83,7 @@ func (f *fakeEgress) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(info())
 	case "ListEgress":
 		if f.broken {
-			http.Error(w, `{"code":"unavailable"}`, 503)
+			http.Error(w, `{"code":"unavailable"}`, http.StatusServiceUnavailable)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{info()}})
@@ -107,7 +107,7 @@ type fakeDrive struct {
 
 func (d *fakeDrive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "Bearer meet-secret" {
-		http.Error(w, "no", 401)
+		http.Error(w, "no", http.StatusUnauthorized)
 		return
 	}
 	d.mu.Lock()
@@ -119,7 +119,7 @@ func (d *fakeDrive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && p == "/uploads":
 		if d.refuse {
 			d.refuse = false
-			w.WriteHeader(403)
+			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"status":403,"code":"no_drive"}`))
 			return
 		}
@@ -135,7 +135,7 @@ func (d *fakeDrive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		sum := sha256.Sum256(b)
 		if r.Header.Get("X-Riwaq-Checksum") != base64.StdEncoding.EncodeToString(sum[:]) {
-			http.Error(w, `{"code":"checksum"}`, 422)
+			http.Error(w, `{"code":"checksum"}`, http.StatusUnprocessableEntity)
 			return
 		}
 		n, _ := strconv.Atoi(path.Base(p))
@@ -147,7 +147,7 @@ func (d *fakeDrive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			total += k
 		}
 		if total != recordedSize || len(d.parts) != 3 {
-			http.Error(w, `{"code":"incomplete"}`, 409)
+			http.Error(w, `{"code":"incomplete"}`, http.StatusConflict)
 			return
 		}
 		d.item = uuid.New()

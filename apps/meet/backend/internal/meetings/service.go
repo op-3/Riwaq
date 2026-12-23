@@ -27,12 +27,11 @@ import (
 const App = "meet"
 
 var (
-	ErrNotFound     = httpx.ErrNotFound
-	errNotAllowed   = httpx.E(http.StatusForbidden, "not_allowed", "You can't do this in this meeting.")
-	errCantCreate   = httpx.E(http.StatusForbidden, "cant_create", "Your organization doesn't let you create meetings.")
-	errStale        = httpx.E(http.StatusConflict, "changed", "Someone changed this meeting. Load it again to see the change.")
-	errCancelled    = httpx.E(http.StatusConflict, "cancelled", "This meeting was cancelled.")
-	errInstantFixed = httpx.E(http.StatusConflict, "instant", "An instant meeting has no time to change.")
+	ErrNotFound   = httpx.ErrNotFound
+	errNotAllowed = httpx.E(http.StatusForbidden, "not_allowed", "You can't do this in this meeting.")
+	errCantCreate = httpx.E(http.StatusForbidden, "cant_create", "Your organization doesn't let you create meetings.")
+	errStale      = httpx.E(http.StatusConflict, "changed", "Someone changed this meeting. Load it again to see the change.")
+	errCancelled  = httpx.E(http.StatusConflict, "cancelled", "This meeting was cancelled.")
 )
 
 type Service struct {

@@ -45,7 +45,7 @@ test("the published version is filled with an organization's data", async ({ pag
   await put("خطة العمل.bin", 31_000, 2, folder.id, plan.id);
   await put("report.bin", 90_000, 3);
   const report = await api<{ items: (Id & { name: string })[] }>(page, "GET", `${D}/items`).then((r) => r.items.find((i) => i.name === "report.bin")!);
-  await api(page, "PUT", `${D}/items/${report.id}/link`, { audience: "organization", download: true, expiresAt: null });
+  await api(page, "PUT", `${D}/items/${report.id}/link`, { audience: "organization", download: true, expiresAt: new Date(Date.now() + 14 * 86_400_000).toISOString() });
   // Sharing needs somebody with Drive: the directory brings Omar's access within a minute.
   await openAdmin(page);
   await api(page, "PUT", `${A}/apps/drive/people/${omar.id}`, { allow: true, until: null });
