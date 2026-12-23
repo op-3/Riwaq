@@ -177,3 +177,9 @@ DELETE FROM audit_outbox WHERE id = ANY(@ids::uuid[]);
 
 -- name: AuditWaiting :one
 SELECT count(*) AS n, coalesce(min(at), now())::timestamptz AS oldest FROM audit_outbox;
+
+-- name: KeepInside :exec
+INSERT INTO inside_only (item_id) VALUES ($1) ON CONFLICT DO NOTHING;
+
+-- name: InsideOnly :one
+SELECT EXISTS (SELECT 1 FROM inside_only WHERE item_id = $1);

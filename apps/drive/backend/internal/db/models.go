@@ -64,6 +64,10 @@ type Favorite struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+type InsideOnly struct {
+	ItemID uuid.UUID `json:"itemId"`
+}
+
 type Item struct {
 	ID         uuid.UUID  `json:"id"`
 	SpaceID    uuid.UUID  `json:"spaceId"`

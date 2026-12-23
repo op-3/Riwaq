@@ -357,6 +357,26 @@ func (q *Queries) GetRequest(ctx context.Context, id uuid.UUID) (AccessRequest, 
 	return i, err
 }
 
+const insideOnly = `-- name: InsideOnly :one
+SELECT EXISTS (SELECT 1 FROM inside_only WHERE item_id = $1)
+`
+
+func (q *Queries) InsideOnly(ctx context.Context, itemID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, insideOnly, itemID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const keepInside = `-- name: KeepInside :exec
+INSERT INTO inside_only (item_id) VALUES ($1) ON CONFLICT DO NOTHING
+`
+
+func (q *Queries) KeepInside(ctx context.Context, itemID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, keepInside, itemID)
+	return err
+}
+
 const linkByToken = `-- name: LinkByToken :one
 SELECT item_id, token_hash, token_sealed, audience, download, password_hash, expires_at, failures, locked_until, created_by, created_at FROM links WHERE token_hash = $1
 `

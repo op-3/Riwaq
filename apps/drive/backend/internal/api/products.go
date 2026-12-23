@@ -138,9 +138,15 @@ func meetRoutes(r chi.Router, svc *files.Service, secret string, ready func() bo
 			var in struct {
 				Viewers      []uuid.UUID `json:"viewers"`
 				Organization bool        `json:"organization"`
+				Outside      bool        `json:"outside"` // it may later be shared by link outside the organization
 			}
 			if err := httpx.Decode(w, r, &in); err != nil {
 				return err
+			}
+			if !in.Outside {
+				if err := svc.KeepInside(r.Context(), owner, id); err != nil {
+					return err
+				}
 			}
 			if err := svc.ProductShare(r.Context(), owner, id, in.Viewers); err != nil {
 				return err

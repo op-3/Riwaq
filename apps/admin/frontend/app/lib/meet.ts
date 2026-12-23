@@ -5,7 +5,7 @@ export type Quality = "good" | "fair" | "poor" | "lost";
 
 export type MeetPolicy = {
   creators: "everyone" | "groups"; creatorGroups: string[]; linkJoin: "org_and_guests" | "org" | "invited"; startWithoutHost: boolean; repeatMonths: number;
-  guests: boolean; guestsWait: boolean; orgWaitingRoom: "organizer" | "always" | "never"; guestChat: boolean; guestShare: boolean; guestRecordings: boolean;
+  guests: boolean; guestsWait: boolean; orgWaitingRoom: "organizer" | "always" | "never"; guestChat: boolean; guestShare: boolean;
   recording: boolean; recorders: "hosts" | "hosts_and_groups" | "groups"; recorderGroups: string[]; recordingAccess: "meeting" | "organizer" | "organization"; recordingMonths: number; recordingLinks: boolean;
   share: "everyone" | "hosts"; chat: "everyone" | "hosts" | "off"; reactions: boolean; maxMinutes: number; maxPeople: number;
   e2ee: "off" | "available" | "required"; e2eeGroups: string[];

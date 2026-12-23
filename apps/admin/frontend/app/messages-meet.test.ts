@@ -22,7 +22,7 @@ it.each([
   ["meet.r.why_", "empty interrupted partial limit_reached recorder_failed recorder_unavailable server_gone server_cant_record file_missing waiting_for_drive quota_exceeded deleted retention"],
   ["meet.c.state_", "off no_model starting ready failing"], ["meet.c.stateHint_", "off no_model starting ready failing"], ["meet.c.model_", "absent downloading verifying installed failed unverified outdated"], ["meet.c.set_", "msa najdi gulf emirati english"],
   ["meet.sup.state_", "requested approved denied cancelled watching ended"], ["meet.rep.", "meetings attendance usage quality infrastructure events f_share f_recording f_captions f_breakout"], ["meet.sections.", "joining guests recording limits encryption captions modes quality network"],
-  ["meet.p.", "startWithoutHost guests guestsWait recording recordingLinks reactions captions guestChat guestShare guestRecordings creatorGroups recorderGroups captionsNeed_ready captionsNeed_down captionsNeed_off"],
+  ["meet.p.", "startWithoutHost guests guestsWait recording recordingLinks reactions captions guestChat guestShare creatorGroups recorderGroups captionsNeed_ready captionsNeed_down captionsNeed_off"],
   ["meet.m.", "organizerChooses hostOnBattery hostMobile simulcast audioFirst noiseReduction backgroundsBlur directHint directNote hostHint hostNote sfuHint sfuNote"],
 ])("has a text for each of %s", (prefix, names) => {
   expect(names.split(" ").filter((n) => !has(prefix + n))).toEqual([]);

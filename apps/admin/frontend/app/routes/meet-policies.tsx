@@ -87,7 +87,7 @@ function Editor({ saved, captions, groups, section }: { saved: MeetPolicy; capti
             {toggle("guestsWait", t("meet.p.guestsWaitHint"))}
             <SettingRow title={t("meet.p.orgWaitingRoom")}><Radios label={t("meet.p.orgWaitingRoom")} disabled={!may} value={p.orgWaitingRoom} onChange={(v) => set("orgWaitingRoom", v)} options={(["organizer", "always", "never"] as const).map((v) => ({ value: v, label: t(`meet.p.orgWaitingRoom_${v}`) }))} /></SettingRow>
             <SettingRow title={t("meet.p.guestsCan")}>
-              <div className="flex flex-col gap-8">{(["guestChat", "guestShare", "guestRecordings"] as const).map((k) => <Checkbox key={k} label={t(`meet.p.${k}`)} disabled={!may || !p.guests} checked={p[k]} onChange={(v) => set(k, v)} />)}</div>
+              <div className="flex flex-col gap-8">{(["guestChat", "guestShare"] as const).map((k) => <Checkbox key={k} label={t(`meet.p.${k}`)} disabled={!may || !p.guests} checked={p[k]} onChange={(v) => set(k, v)} />)}</div>
             </SettingRow>
           </>
         )}

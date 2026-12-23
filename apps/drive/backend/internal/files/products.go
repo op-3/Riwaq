@@ -57,3 +57,13 @@ func (s *Service) ProductShare(ctx context.Context, owner, id uuid.UUID, viewers
 	}
 	return nil
 }
+
+// KeepInside makes sure the item never gets a link for people outside the organization.
+func (s *Service) KeepInside(ctx context.Context, owner, id uuid.UUID) error {
+	return s.tx(ctx, func(q *db.Queries) error {
+		if _, _, err := s.item(ctx, q, owner, id, Manager); err != nil {
+			return err
+		}
+		return q.KeepInside(ctx, id)
+	})
+}

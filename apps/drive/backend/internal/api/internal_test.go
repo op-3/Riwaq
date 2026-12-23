@@ -74,6 +74,7 @@ func TestMeetKeepsRecordings(t *testing.T) {
 	f.add("membership", team, `{"groupId":"`+team+`","members":[{"userId":"`+noura+`"},{"userId":"`+omar+`"}]}`)
 	f.add("app", "drive", `{"id":"drive","state":"on","core":false,"url":"/drive/"}`)
 	f.add("access", "drive", `{"appId":"drive","groups":[{"groupId":"`+team+`","allow":true}],"people":[]}`)
+	f.add("organization", "true", `{"nameEn":"Wahat","driveOutsideLinks":true}`)
 	w.read()
 	const admin, meet = "a secret of at least thirty-two characters", "meet's own secret, thirty-two characters"
 	private := httptest.NewServer(Internal(w.files, admin, meet, func() bool { return true }))
@@ -148,6 +149,21 @@ func TestMeetKeepsRecordings(t *testing.T) {
 	}
 	if a := w.send(omar, "GET", "/api/v1/items/"+item, nil); a.status != 200 || a.json()["role"] != "viewer" {
 		t.Fatalf("a viewer: %d %s", a.status, a.body)
+	}
+	// The organization keeps recordings inside: a link for colleagues is fine, one for people outside is refused. Where
+	// Meet says it may go outside, the organization's own policy for links decides.
+	outside := map[string]any{"audience": "outside", "download": false}
+	if a := w.send(noura, "PUT", "/api/v1/items/"+item+"/link", outside); a.status != 403 || a.json()["code"] != "inside_only" {
+		t.Fatalf("a recording kept inside got a link for outside: %d %s", a.status, a.body)
+	}
+	if a := w.send(noura, "PUT", "/api/v1/items/"+item+"/link", map[string]any{"audience": "organization", "download": false}); a.status != 200 {
+		t.Fatalf("a link for colleagues: %d %s", a.status, a.body)
+	}
+	if st, m := call(meet, "POST", "/internal/v1/meet/items/"+two["id"].(string)+"/access?owner="+noura, []byte(`{"outside":true}`)); st != 200 {
+		t.Fatalf("access: %d %v", st, m)
+	}
+	if a := w.send(noura, "PUT", "/api/v1/items/"+two["id"].(string)+"/link", outside); a.status != 200 {
+		t.Fatalf("a recording that may go outside: %d %s", a.status, a.body)
 	}
 	// Meet can't reach anyone else's files: acting for Omar, Noura's other recording doesn't exist.
 	if st, _ := call(meet, "GET", "/internal/v1/meet/items/"+two["id"].(string)+"?owner="+omar, nil); st != 404 {

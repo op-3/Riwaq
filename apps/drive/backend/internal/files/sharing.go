@@ -40,6 +40,7 @@ var (
 	errBusy        = httpx.E(http.StatusConflict, "uploads_running", "Files are being uploaded into it. Try again when they are done.")
 	errHasAccess   = httpx.E(http.StatusConflict, "has_access", "You can already open this.")
 	errLinkEnded   = httpx.E(http.StatusGone, "link_ended", "This link has ended.")
+	errInsideOnly  = httpx.E(http.StatusForbidden, "inside_only", "The organization keeps this file inside: it can't have a link for people outside.")
 	errLinkOff     = httpx.E(http.StatusForbidden, "outside_links_off", "The organization does not allow links for people outside it.")
 	errLocked      = httpx.E(http.StatusTooManyRequests, "link_locked", "Too many wrong passwords. Try again in a quarter of an hour.")
 	errPassword    = httpx.E(http.StatusForbidden, "wrong_password", "The password is not right.")
@@ -482,6 +483,13 @@ func (s *Service) SetLink(ctx context.Context, actor, id uuid.UUID, p LinkParams
 		}
 		if it.TrashedAt != nil {
 			return errInTrash
+		}
+		if p.Audience == "outside" {
+			if kept, err := q.InsideOnly(ctx, it.ID); err != nil {
+				return err
+			} else if kept {
+				return errInsideOnly
+			}
 		}
 		// A file with malware gets no link; one waiting for its scan may, and opens once found clean.
 		if v, err := q.GetVersion(ctx, *it.VersionID); err != nil {
