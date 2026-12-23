@@ -47,7 +47,7 @@ test("Riwaq with an address for each app is set up, and people meet in it", asyn
   await expect(page.getByText(/Setup is closed/)).toBeVisible({ timeout: 60_000 });
 
   await page.getByRole("link", { name: "Sign in to Admin" }).click();
-  await expect(page).toHaveURL(/^https:\/\/sso\.riwaq\.localhost\//);
+  await expect(page).toHaveURL(/^https:\/\/id\.riwaq\.localhost\//);
   await page.locator("#username").fill(admin.email);
   await page.locator("#password").fill(admin.password);
   await page.locator("#kc-login").click();
