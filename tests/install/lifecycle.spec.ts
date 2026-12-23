@@ -124,6 +124,32 @@ test("supervisors watch only with a second person's approval, and everybody in t
   await call(page, "PUT", "/apps/meet/state", { state: "on" });
 });
 
+test("a failed Meet is shown in Portal, and repaired from Admin", async ({ page }) => {
+  await openAdmin(page);
+  await page.goto(`${site}/`);
+  await expect(page.getByRole("link", { name: /^Meet\b/ })).toBeVisible({ timeout: 60_000 });
+  const docker = (...a: string[]) => execFileSync("docker", ["exec", env("RIWAQ_TEST_SERVER"), "docker", ...a]);
+  docker("rm", "-f", "riwaq-meet-1"); // worse than stopped: nothing is left to start
+  await expect(page.getByText(/^\W*Meet\W* isn.t responding$/)).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByText("Your files are safe", { exact: false })).toHaveCount(0);
+  await shot(page, "meet-unavailable");
+  await page.goto(`${site}/open/meet`);
+  await expect(page.getByRole("heading", { name: /Meet\W* isn.t responding/ })).toBeVisible({ timeout: 60_000 });
+
+  await openAdmin(page);
+  await page.goto(`${site}/admin/apps/meet`);
+  await page.getByRole("button", { name: "More actions" }).or(page.getByRole("button", { name: "More", exact: true })).first().click();
+  await page.getByRole("menuitem", { name: "Repair" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Repair" }).click();
+  await page.waitForURL(/\/monitoring\/agent\/operations\//);
+  await done(page, page.url().split("/").at(-1)!);
+  await shot(page, "meet-repaired");
+  await page.goto(`${site}/`);
+  await expect(page.getByRole("link", { name: /^Meet\b/ })).toBeVisible({ timeout: 120_000 });
+  await openAdmin(page);
+  for (const a of (await call(page, "GET", "/app-center")).apps) if (["meet", "meet-media", "meet-recording"].includes(a.id)) expect(a.installed, a.id).toBe(true);
+});
+
 test("Meet is removed and installed again, and its meetings are still there", async ({ page }) => {
   const history = async () => {
     await page.goto(`${site}/meet/history`);

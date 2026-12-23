@@ -4,6 +4,8 @@ import { signInAgain } from "./administrator";
 // What the meeting tests on an installed server share.
 export const env = (name: string) => process.env[name]!;
 export const site = "https://riwaq.localhost";
+/** Where an app is, in the address layout under test (RIWAQ_TEST_LAYOUT): under the one address, or at a name of its own. */
+export const appAt = (app: string) => (process.env.RIWAQ_TEST_LAYOUT === "subdomains" ? `https://${app}.riwaq.localhost` : `${site}/${app}`);
 
 export const api = (page: Page, method: string, path: string, body?: unknown) => page.evaluate(async ([m, p, b]) => {
   const res = await fetch(p as string, { method: m as string, headers: { "X-Riwaq-Request": "1", "Content-Type": "application/json" }, body: b === undefined ? undefined : JSON.stringify(b) });
@@ -55,20 +57,20 @@ async function camera(page: Page) {
 
 /** "Start a meeting now", and in: the meeting's code. */
 export async function startMeeting(page: Page) {
-  await page.goto(`${site}/meet/`);
+  await page.goto(`${appAt("meet")}/`);
   await page.getByRole("button", { name: /Start a meeting now/ }).click();
-  await page.waitForURL(/\/meet\/\d{3}-\d{3}-\d{3}/);
+  await page.waitForURL(/\/\d{3}-\d{3}-\d{3}/);
   await camera(page);
   await page.getByRole("button", { name: "Join now" }).click();
   await page.getByRole("button", { name: "Leave", exact: true }).waitFor();
-  return /\/meet\/(\d{3}-\d{3}-\d{3})/.exec(page.url())![1]!;
+  return /\/(\d{3}-\d{3}-\d{3})/.exec(page.url())![1]!;
 }
 
 /** Somebody from outside asks to join, and the host lets them in. */
 export async function guest(browser: Browser, host: Page, code: string, name: string, relayOnly = false) {
   const page = await (await browser.newContext({ storageState: { cookies: [], origins: [] } })).newPage();
   await watch(page, relayOnly);
-  await page.goto(`${site}/meet/${code}`);
+  await page.goto(`${appAt("meet")}/${code}`);
   await page.getByLabel("Your name").fill(name);
   await camera(page);
   await page.getByRole("button", { name: /^(Ask to join|Join now)$/ }).click();
@@ -84,7 +86,8 @@ export async function openAdmin(page: Page) {
 }
 
 export async function setMedia(page: Page, change: Record<string, unknown>) {
-  const { body } = await api(page, "GET", "/admin/api/v1/meet/settings");
-  const res = await api(page, "PUT", "/admin/api/v1/meet/settings/media", { ...body.media, ...change });
+  const A = `${new URL(appAt("admin")).pathname.replace(/\/$/, "")}/api/v1`;
+  const { body } = await api(page, "GET", `${A}/meet/settings`);
+  const res = await api(page, "PUT", `${A}/meet/settings/media`, { ...body.media, ...change });
   expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
 }

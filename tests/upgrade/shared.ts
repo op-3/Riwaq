@@ -35,7 +35,14 @@ export async function openAdmin(page: Page, path = "/") {
     await pass.fill(admin.password);
     await page.locator("#kc-login").click();
     await expect(otp.or(in_).first()).toBeVisible();
-    if (await otp.isVisible()) { await otp.fill(code(readFileSync(env("RIWAQ_TOTP"), "utf8"))); await page.locator("#kc-login").click(); }
+    // A code is accepted once. When the sign-in before this one used it, the next is awaited.
+    for (let i = 0; i < 2 && await otp.isVisible(); i++) {
+      if (i) await page.waitForTimeout(30_000 - (Date.now() % 30_000) + 1_000);
+      await otp.fill(code(readFileSync(env("RIWAQ_TOTP"), "utf8")));
+      await page.locator("#kc-login").click();
+      await page.waitForLoadState();
+      await page.waitForTimeout(1_000);
+    }
   }
   await expect(page).toHaveURL(/^https:\/\/riwaq\.localhost\/admin\//);
 }
@@ -45,7 +52,8 @@ export async function snapshot(page: Page) {
   const A = "/admin/api/v1", out: Record<string, unknown> = {};
   const get = async (p: string) => { out[p] = await api(page, "GET", p); return out[p]; };
   for (const p of ["/organization", "/departments", "/people", "/groups", "/roles", "/role-assignments", "/directories", "/providers", "/connected-apps", "/sign-in/settings", "/security/networks", "/security/authorities",
-    "/settings/domains", "/settings/mail", "/settings/webhooks", "/settings/api-keys", "/drive/policy", "/audit/keep", "/updates/settings"]) await get(A + p);
+    "/settings/domains", "/settings/mail", "/settings/webhooks", "/settings/api-keys", "/drive/policy", "/audit/keep"]) await get(A + p);
+  out.updates = (await api<{ settings: unknown }>(page, "GET", `${A}/updates`)).settings;
   for (const kind of ["groups", "roles", "directories", "providers"]) {
     const items = (out[`${A}/${kind}`] as { items?: { id: string }[] } | { id: string }[] | undefined);
     for (const x of Array.isArray(items) ? items : items?.items ?? []) { await get(`${A}/${kind}/${x.id}`); if (kind === "groups") await get(`${A}/groups/${x.id}/members`); }

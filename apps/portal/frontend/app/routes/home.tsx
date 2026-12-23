@@ -70,7 +70,7 @@ export default function Home() {
         <div className="mx-auto mt-24 w-full max-w-560">
           <Alert tone="bad" title={t("launcher.unavailableTitle", { app: appName(t, down.id) })}
             action={<Button kind="secondary" loading={state === "loading"} onClick={() => void revalidate()}>{t("launcher.tryAgain")}</Button>}>
-            {t("launcher.unavailableHint")}
+            {t(down.id === "drive" ? "launcher.unavailableHint" : "unavailable.again")}
           </Alert>
         </div>
       )}

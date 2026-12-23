@@ -22,7 +22,7 @@ export async function setUpTwoStep(page: Page) {
   const key = (await secret.textContent())!;
   await page.locator('input[name="totp"]').fill(code(key));
   await page.locator("#saveTOTPBtn").click();
-  await expect.poll(async () => /\/admin\//.test(new URL(page.url()).pathname) || (await recovery.isVisible())).toBe(true);
+  await expect.poll(async () => !page.url().includes("/realms/") || (await recovery.isVisible())).toBe(true);
   if (await recovery.isVisible()) { await page.getByRole("checkbox").check(); await recovery.click(); }
   return key;
 }

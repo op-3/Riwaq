@@ -5,6 +5,7 @@
 # installer runs inside it from a release bundle built here, installs Docker from Docker's repository, and the
 # browser test goes through every setup step and signs in to the installed Admin.
 # Everything it makes is named riwaq-install-test or labelled riwaq.env=install-test; KEEP=1 leaves it running.
+# RIWAQ_TEST_LAYOUT=subdomains gives every app an address of its own instead, and only that layout is tested.
 # It listens on $RIWAQ_TEST_BIND (127.0.0.2 by default, so that an installation at 127.0.0.1 is left alone) with ports
 # 80 and 443, takes media on an address of this computer that a browser can send to, and needs the internet (Docker's repository and the pinned images).
 set -euo pipefail
@@ -139,6 +140,22 @@ export RIWAQ_SETUP_CODE="$code" RIWAQ_FIRST_CODE="$first"
 export RIWAQ_DRIVE_FROM="${RIWAQ_DRIVE_FROM:-center}"
 export RIWAQ_CERT="$here/$work/certs/site.pem" RIWAQ_KEY="$here/$work/certs/site.key"
 export RIWAQ_SESSION="$here/$work/session.json"
+if [ "${RIWAQ_TEST_LAYOUT:-}" = subdomains ]; then
+  # An address for every app: that layout's own test, and the installation's health, are all of this run.
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=riwaq.localhost" -keyout "$work/certs/names.key" -out "$work/certs/names.csr" 2>/dev/null
+  printf 'subjectAltName=DNS:riwaq.localhost,DNS:*.riwaq.localhost\nextendedKeyUsage=serverAuth\n' >"$work/certs/names.ext"
+  openssl x509 -req -in "$work/certs/names.csr" -CA "$work/certs/ca.pem" -CAkey "$work/certs/ca.key" -CAcreateserial -days 30 -extfile "$work/certs/names.ext" -out "$work/certs/names.pem" 2>/dev/null
+  export RIWAQ_CERT="$here/$work/certs/names.pem" RIWAQ_KEY="$here/$work/certs/names.key"
+  export RIWAQ_SITE_SPKI="$(spki <"$work/certs/names.pem")"
+  npx playwright test -c tests/install/playwright.config.ts --reporter=line subdomains.spec.ts
+  docker exec "$name" sh -c '
+    set -e
+    grep -q "^MEET_URL=https://meet.riwaq.localhost$" /opt/riwaq/config/riwaq.env
+    cd /opt/riwaq && ! docker compose -p riwaq ps --format "{{.Service}} {{.State}} {{.Health}}" | grep -v "running healthy$" | grep -v "^caddy running"
+  '
+  echo "install test passed, with an address for each app"
+  exit 0
+fi
 npx playwright test -c tests/install/playwright.config.ts --reporter=line install.spec.ts
 npx playwright test -c tests/install/playwright.config.ts --reporter=line meet.spec.ts
 npx playwright test -c tests/install/playwright.config.ts --reporter=line collab.spec.ts

@@ -20,7 +20,7 @@ const en: Messages = {
     back: "Back to Portal",
   },
   maintenance: { title: "{app} is being maintained", hint: "It can\u2019t be opened until the work is finished.", check: "Check again" },
-  unavailable: { title: "{app} isn\u2019t responding", hint: "Your files are safe. Try again in a moment." },
+  unavailable: { title: "{app} isn\u2019t responding", hint: "Your files are safe. Try again in a moment.", again: "Try again in a moment." },
   account: {
     title: "Account settings", name: "Name", email: "Email", managed: "Your administrator manages your name and email.",
     language: "Language", password: "Password", passwordHint: "Change the password you sign in with.", change: "Change",
@@ -61,7 +61,7 @@ const ar: Messages = {
     back: "\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u0628\u0648\u0627\u0628\u0629",
   },
   maintenance: { title: "{app} \u0642\u064a\u062f \u0627\u0644\u0635\u064a\u0627\u0646\u0629", hint: "\u0644\u0627 \u064a\u0645\u0643\u0646 \u0641\u062a\u062d\u0647 \u062d\u062a\u0649 \u064a\u0646\u062a\u0647\u064a \u0627\u0644\u0639\u0645\u0644.", check: "\u062a\u062d\u0642\u0642 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649" },
-  unavailable: { title: "{app} \u0644\u0627 \u064a\u0633\u062a\u062c\u064a\u0628", hint: "\u0645\u0644\u0641\u0627\u062a\u0643 \u0628\u0623\u0645\u0627\u0646. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0628\u0639\u062f \u0644\u062d\u0638\u0627\u062a." },
+  unavailable: { title: "{app} \u0644\u0627 \u064a\u0633\u062a\u062c\u064a\u0628", hint: "\u0645\u0644\u0641\u0627\u062a\u0643 \u0628\u0623\u0645\u0627\u0646. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0628\u0639\u062f \u0644\u062d\u0638\u0627\u062a.", again: "حاول مرة أخرى بعد لحظات." },
   account: {
     title: "\u0625\u0639\u062f\u0627\u062f\u0627\u062a \u0627\u0644\u062d\u0633\u0627\u0628", name: "\u0627\u0644\u0627\u0633\u0645", email: "\u0627\u0644\u0628\u0631\u064a\u062f \u0627\u0644\u0625\u0644\u0643\u062a\u0631\u0648\u0646\u064a", managed: "\u064a\u062f\u064a\u0631 \u0627\u0644\u0645\u0633\u0624\u0648\u0644 \u0627\u0633\u0645\u0643 \u0648\u0628\u0631\u064a\u062f\u0643.",
     language: "\u0627\u0644\u0644\u063a\u0629", password: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631", passwordHint: "\u063a\u064a\u0651\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0627\u0644\u062a\u064a \u062a\u062f\u062e\u0644 \u0628\u0647\u0627.", change: "\u062a\u063a\u064a\u064a\u0631",

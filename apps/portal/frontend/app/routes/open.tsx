@@ -46,7 +46,7 @@ export default function Open() {
   if (app.reason === "maintenance")
     return <Panel art={maintenance} title={t("maintenance.title", { app: name })} actions={<>{back}{again}</>}>{t("maintenance.hint")}</Panel>;
   if (app.reason === "unavailable")
-    return <Panel art={alert} title={t("unavailable.title", { app: name })} actions={<>{back}{again}</>}>{t("unavailable.hint")}</Panel>;
+    return <Panel art={alert} title={t("unavailable.title", { app: name })} actions={<>{back}{again}</>}>{t(app.id === "drive" ? "unavailable.hint" : "unavailable.again")}</Panel>;
   const why = app.reason === "unknown_app" ? t("denied.unknown")
     : app.reason === "app_off" ? t("denied.off", { app: name })
     : app.endedAt ? t("denied.ended", { date: format.date(app.endedAt) })
