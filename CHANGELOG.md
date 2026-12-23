@@ -22,6 +22,7 @@ All notable changes to Riwaq are recorded here. The format follows
 - Meet in Admin: live meetings, reports, media servers and relays, policies, supervised viewing that people in the
   meeting are told about, and an audit record of each.
 - Removing an installed app from the Application Center, keeping its data or deleting it, with a backup first.
+- Speech models for captions can be copied to a server without internet; they are checked before they are used.
 - Turning off Meet warns running meetings five minutes before they end.
 
 ### Fixed

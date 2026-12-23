@@ -139,6 +139,13 @@ func (r *Room) tellCaptions() {
 	}
 }
 
+// CaptionsChanged: the service recognizes other languages than before, or none. Called on the room's goroutine.
+func (r *Room) CaptionsChanged() {
+	if r.cfg.Captioner != nil && !r.cfg.E2EE && r.cfg.Child == 0 {
+		r.tellCaptions()
+	}
+}
+
 // captionsGone: a participant left; they no longer see or send captions.
 func (r *Room) captionsGone(id string) {
 	if r.cfg.Captioner != nil {

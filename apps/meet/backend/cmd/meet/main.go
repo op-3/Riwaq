@@ -210,7 +210,7 @@ func serve(ctx context.Context, e *env.Reader) error {
 		go rooms.Recordings.Run(ctx)
 	}
 	if captionsURL != "" {
-		rooms.Captions = &meetings.Captions{URL: captionsURL, Secret: captionsSecret, Log: slog.Default()}
+		rooms.Captions = &meetings.Captions{URL: captionsURL, Secret: captionsSecret, Log: slog.Default(), Changed: rooms.CaptionsChanged}
 		go rooms.Captions.Run(ctx)
 	}
 	load := func(ctx context.Context) error { return loadMedia(ctx, db.New(pool), box, b, place, relays) }

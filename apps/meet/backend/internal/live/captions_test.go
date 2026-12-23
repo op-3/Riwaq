@@ -140,6 +140,14 @@ func TestCaptionsServiceDown(t *testing.T) {
 	if ref := h.next("refused"); ref["reason"] != "captions_unavailable" {
 		t.Fatalf("refused: %v", ref)
 	}
+	// The service is ready later: the people already in the meeting are told.
+	f.mu.Lock()
+	f.ready = true
+	f.mu.Unlock()
+	r.Do((*Room).CaptionsChanged)
+	if x := capsOf(h.next("captions")); x["offered"] != true {
+		t.Fatalf("captions: %v", x)
+	}
 }
 
 // Someone who leaves no longer sees captions; when nobody does, they are off for everyone.

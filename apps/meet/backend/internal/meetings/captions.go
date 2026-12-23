@@ -2,6 +2,7 @@ package meetings
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,9 @@ type Captions struct {
 	Secret string
 	HTTP   *http.Client
 	Log    *slog.Logger
+	// Changed is called when the languages recognized have changed: open meetings are told.
+	Changed func()
+	every   time.Duration // how often the service is asked; 10 seconds by default
 
 	ready   atomic.Pointer[[]string] // the languages recognized now
 	mu      sync.Mutex
@@ -70,7 +74,7 @@ func (c *Captions) Ready(lang string) bool {
 
 // Run keeps Ready current until ctx ends.
 func (c *Captions) Run(ctx context.Context) {
-	t := time.NewTicker(10 * time.Second)
+	t := time.NewTicker(cmp.Or(c.every, 10*time.Second))
 	defer t.Stop()
 	for {
 		var st struct {
@@ -79,7 +83,9 @@ func (c *Captions) Run(ctx context.Context) {
 		if err := c.call(ctx, http.MethodGet, "/v1/status", nil, &st); err != nil {
 			st.Languages = nil
 		}
-		c.ready.Store(&st.Languages)
+		if was := c.ready.Swap(&st.Languages); was != nil && !slices.Equal(*was, st.Languages) && c.Changed != nil {
+			c.Changed()
+		}
 		select {
 		case <-ctx.Done():
 			return

@@ -108,7 +108,7 @@ sha256sum --ignore-missing -c SHA256SUMS
 **اجتماعات رِواق** تُثبَّت من مركز التطبيقات في لوحة الإدارة، أو تُختار في معالج الإعداد. التسجيل والترجمة النصية
 المباشرة خياران منفصلان، ولا يُنزَّل شيء منهما قبل اختياره. وعلى خادم بلا إنترنت أضف حزم الأجزاء التي تريدها دون اتصال
 (`riwaq-meet-…` و`riwaq-meet-captions-…`)، أو ضعها بجانب `install.sh` قبل تشغيله. أما نماذج التعرف على الكلام فليست في
-أي حزمة: ينزّل الخادم ما يختاره المسؤول منها، أو يرفعها المسؤول بنفسه.
+أي حزمة: ينزّل الخادم ما يختاره المسؤول منها.
 
 المسجّل هو LiveKit Egress، وفيه Google Chrome، لذلك لا يعيد رِواق نشره. ولخادم بلا إنترنت خذ اسمه من التثبيت، ثم نزّله على
 حاسوب متصل له نوع المعالج نفسه (أو أضف `--platform linux/arm64`)، ثم حمّله على الخادم. ولا يقبل الوكيل إلا الصورة التي
@@ -118,6 +118,17 @@ sha256sum --ignore-missing -c SHA256SUMS
 grep -o 'livekit/egress@sha256:[0-9a-f]*' /opt/riwaq/compose.yaml | head -1     # على الخادم: الاسم
 docker pull <name> && docker tag <name> riwaq-recorder && docker save -o recorder.tar riwaq-recorder
 docker load -i recorder.tar                                                      # على الخادم
+```
+
+وتصل نماذج التعرف على الكلام إلى هذا الخادم بالطريقة نفسها. نزّل الملفات على حاسوب متصل:
+[Whisper small](https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q8_0.bin) للإنجليزية،
+وملفَّي Audar ASR V1 Flash للعربية ([النموذج](https://huggingface.co/audarai/Audar-ASR-V1-Flash/resolve/54274d39245beba38f30048128e231d4176bd91d/Audar-ASR-V1-Flash-Q8_0.gguf)
+و[مرمّز الصوت](https://huggingface.co/audarai/Audar-ASR-V1-Flash/resolve/54274d39245beba38f30048128e231d4176bd91d/mmproj-Audar-ASR-V1-Flash.gguf)).
+ثم انسخ كل ملف إلى خدمة الترجمة النصية على الخادم، واختر **إضافة** في لوحة الإدارة، ضمن الاجتماعات ثم الترجمة النصية. وتُفحص
+الملفات وتُطابَق مع النسخ التي اختبرها رِواق قبل استخدامها.
+
+```sh
+docker exec -i riwaq-meet-captions-1 sh -c 'mkdir -p /data/models && cat > /data/models/<file>' < <file>
 ```
 
 **متطلبات الخادم**

@@ -118,7 +118,7 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
     setCaps(x);
     if (x.on && !was.on && !x.mine) toast({ tone: "info", text: t("cap.onNotice") });
     if (!x.mine) { clearCaptions(); setCapSettings(false); }
-    if (x.mine && !was.mine) setCapProblem(null);
+    if ((x.mine && !was.mine) || (x.offered && !was.offered)) setCapProblem(null);
   }, [t, toast, clearCaptions]);
 
   const onMessage = useCallback((m: ServerMessage) => {
@@ -336,7 +336,7 @@ export default function Room({ door, media, mirror, toggle, choose, onLeave }: P
           )}
           {capSettings && caps.mine && (
             <div className="absolute inset-x-0 bottom-8 z-20 flex justify-center px-8">
-              <CaptionSettings caps={caps} look={look} runs={runs} onLook={setLook} onLang={(l) => send({ t: "caption_lang", value: l })} />
+              <CaptionSettings caps={caps} look={look} runs={runs} onLook={setLook} onLang={(l) => send({ t: "caption_lang", value: l })} onClose={() => setCapSettings(false)} />
             </div>
           )}
           {(caps.mine || capProblem) && where === 0 && (

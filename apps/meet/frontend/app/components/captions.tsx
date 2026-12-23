@@ -124,13 +124,18 @@ export function CaptionBar({ lines, look, nameOf, problem }: { lines: Line[]; lo
 }
 
 /** Captions' settings, above the toolbar: the language people speak (hosts choose it), position and text size. */
-export function CaptionSettings({ caps, look, runs, onLook, onLang }: {
-  caps: CaptionsState; look: CaptionLook; runs: boolean; onLook: (l: CaptionLook) => void; onLang: (l: string) => void;
+export function CaptionSettings({ caps, look, runs, onLook, onLang, onClose }: {
+  caps: CaptionsState; look: CaptionLook; runs: boolean; onLook: (l: CaptionLook) => void; onLang: (l: string) => void; onClose: () => void;
 }) {
   const { t } = useI18n();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.focus(), []);
   return (
-    <div role="dialog" aria-label={t("cap.title")} className="flex w-340 flex-col gap-16 rounded-lg bg-surface p-16 text-text shadow-popover">
-      <h2 className="text-card">{t("cap.title")}</h2>
+    <div ref={box} role="dialog" aria-label={t("cap.title")} tabIndex={-1} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }} className="flex w-340 flex-col gap-16 rounded-lg bg-surface p-16 text-text shadow-popover">
+      <div className="flex items-center justify-between">
+        <h2 className="text-card">{t("cap.title")}</h2>
+        <button type="button" onClick={onClose} aria-label={t("ui.close")} className="flex size-32 items-center justify-center rounded-pill hover:bg-canvas"><Icon name="x" size={16} /></button>
+      </div>
       <Field label={t("cap.spoken")} hint={runs ? undefined : t("cap.spokenByHost")}>
         <Select value={caps.lang} disabled={!runs || caps.langs.length < 2} onChange={(e) => onLang(e.target.value)}
           options={caps.langs.map((l) => ({ value: l, label: t(`cap.lang_${l}`) }))} />

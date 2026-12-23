@@ -115,7 +115,7 @@ sha256sum --ignore-missing -c SHA256SUMS
 captions are separate choices, and nothing of them is downloaded until they are chosen. On a server without internet
 access, add the offline packages of the parts you want (`riwaq-meet-…`, `riwaq-meet-captions-…`), or put them beside
 `install.sh` before you run it. Speech models for captions are not in any package: the server downloads the ones an
-administrator chooses, or an administrator uploads them.
+administrator chooses.
 
 The recorder is LiveKit Egress, which contains Google Chrome, so Riwaq does not republish it. For a server without
 internet access, take its name from the installation, fetch it on a connected computer with the same kind of processor
@@ -125,6 +125,17 @@ internet access, take its name from the installation, fetch it on a connected co
 grep -o 'livekit/egress@sha256:[0-9a-f]*' /opt/riwaq/compose.yaml | head -1     # on the server: the name
 docker pull <name> && docker tag <name> riwaq-recorder && docker save -o recorder.tar riwaq-recorder
 docker load -i recorder.tar                                                      # on the server
+```
+
+Speech models reach such a server the same way. Download the files on a connected computer:
+[Whisper small](https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q8_0.bin) for English,
+and for Arabic both files of Audar ASR V1 Flash ([model](https://huggingface.co/audarai/Audar-ASR-V1-Flash/resolve/54274d39245beba38f30048128e231d4176bd91d/Audar-ASR-V1-Flash-Q8_0.gguf),
+[audio encoder](https://huggingface.co/audarai/Audar-ASR-V1-Flash/resolve/54274d39245beba38f30048128e231d4176bd91d/mmproj-Audar-ASR-V1-Flash.gguf)).
+Copy each one into the caption service on the server, then choose **Add** in Admin, under Meet, Captions. The files are
+checked against the versions Riwaq tested before they are used.
+
+```sh
+docker exec -i riwaq-meet-captions-1 sh -c 'mkdir -p /data/models && cat > /data/models/<file>' < <file>
 ```
 
 **Server requirements**

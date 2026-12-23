@@ -429,6 +429,9 @@ func (rs *Rooms) expel(why func(live.Identity) string) {
 	rs.each(func(r *live.Room) { r.Expel(why) })
 }
 
+// CaptionsChanged tells the people in open meetings whether captions can be turned on now.
+func (rs *Rooms) CaptionsChanged() { rs.each((*live.Room).CaptionsChanged) }
+
 // each does something in every running meeting.
 func (rs *Rooms) each(f func(*live.Room)) {
 	rs.mu.Lock()

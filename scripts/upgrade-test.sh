@@ -122,6 +122,8 @@ docker run -d --name "$name" --hostname riwaq-server --label "$label" --privileg
   -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock -v "$name-docker:/var/lib/docker" -v "$name-containerd:/var/lib/containerd" \
   -v "$here/$work/bundle:/bundle:ro" -v "$here/$ldap:/ldap:ro" -p "$RIWAQ_TEST_BIND:80:80" -p "$RIWAQ_TEST_BIND:443:443" \
   -p "$RIWAQ_MEDIA_IP:3478:3478/udp" -p "$RIWAQ_MEDIA_IP:3478:3478/tcp" -p "$RIWAQ_MEDIA_IP:7882:7882/udp" -p "$RIWAQ_MEDIA_IP:7881:7881/tcp" riwaq-install-test-server >/dev/null
+# Docker Desktop starts a container without its ports, and without a word, when something else holds one of them.
+[ -n "$(docker port "$name")" ] || { echo "ports of $RIWAQ_TEST_BIND or $RIWAQ_MEDIA_IP are taken by something else"; exit 1; }
 for _ in $(seq 1 30); do on 'systemctl is-system-running' 2>/dev/null | grep -qE 'running|degraded' && break; sleep 1; done
 on 'cp -r /bundle/old /root/riwaq && chmod +x /root/riwaq/install.sh'
 echo "Installing Riwaq $from (Docker comes from Docker's repository; this takes a few minutes)"
