@@ -66,7 +66,7 @@ test("another media server carries meetings, and they survive when it stops", as
   // No media server at all, and only media servers allowed: people are told, and nothing pretends to work.
   await call("PUT", `/meet/servers/${second.id}/state`, { state: "disabled" });
   await call("PUT", `/meet/servers/${own.id}/state`, { state: "disabled" });
-  await expect(host.getByText(/media server/i).first()).toBeVisible({ timeout: 90_000 });
+  await expect(host.getByText(/no media server is available/)).toBeVisible({ timeout: 90_000 });
   await host.screenshot({ path: `${env("RIWAQ_SESSION")}-no-server.png` });
   await call("PUT", `/meet/servers/${own.id}/state`, { state: "active" });
   await expect.poll(() => seesOther(host).then(() => true), { timeout: 90_000 }).toBe(true);

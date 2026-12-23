@@ -13,6 +13,8 @@ test("Riwaq Meet is installed from the Application Center of the updated install
   const failed = page.getByText("Failed", { exact: true }).first(), done = page.getByText("Riwaq Meet is installed");
   await expect(done.or(failed).first()).toBeVisible({ timeout: 15 * 60_000 });
   if (await failed.isVisible()) throw new Error(await page.locator("main").innerText());
+  // Installing took longer than a sign-in counts as recent for: giving access asks for a new one.
+  await page.context().clearCookies();
   await openAdmin(page);
   const people = await api<{ items: { id: string; email: string }[] }>(page, "GET", "/admin/api/v1/people");
   const me = people.items.find((p) => p.email === "noura@wahat.example")!;

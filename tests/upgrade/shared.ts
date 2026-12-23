@@ -75,17 +75,26 @@ export async function snapshot(page: Page) {
 
 export const saved = () => (existsSync(env("RIWAQ_BEFORE")) ? (JSON.parse(readFileSync(env("RIWAQ_BEFORE"), "utf8")) as Record<string, unknown>) : {});
 
-/** What changes by itself, or grows with a version: times of a last look, and fields the older version did not have. */
+/** What was lost or changed. Not counted: what changes by itself, or grows with a version: times of a last look, and fields the older version did not have. */
 export function compare(before: unknown, after: unknown, at = ""): string[] {
-  if (/(lastSeen|lastActive|lastSignIn|lastUsed|checked|lastSync|syncedAt|lastRun|updatedAt|nextSync|waiting|sessions?)$/i.test(at)) return [];
+  if (/(lastSeen|lastActive|lastSignIn|lastUsed|checked|lastSync|syncedAt|lastRun|updatedAt|nextSync|waiting|sessions?)(At)?$/i.test(at)) return [];
   if (Array.isArray(before)) {
     if (!Array.isArray(after) || after.length < before.length) return [`${at}: ${before.length} → ${Array.isArray(after) ? after.length : after}`];
     const key = (x: unknown) => (x && typeof x === "object" && "id" in x ? (x as { id: unknown }).id : undefined);
-    return before.flatMap((x, i) => compare(x, key(x) === undefined ? after[i] : after.find((y) => key(y) === key(x)), `${at}[${i}]`));
+    return before.flatMap((x, i) => {
+      if (key(x) !== undefined) return compare(x, after.find((y) => key(y) === key(x)), `${at}[${i}]`);
+      // Entries without an ID (a role's permissions): each one has to be there still, wherever newer ones were put.
+      if (x && typeof x === "object") return after.some((y) => compare(x, y).length === 0) ? [] : [`${at}[${i}]: ${JSON.stringify(x)} is gone`];
+      return compare(x, after[i], `${at}[${i}]`);
+    });
   }
   if (before && typeof before === "object") {
     if (!after || typeof after !== "object") return [`${at}: gone`];
     return Object.entries(before).flatMap(([k, v]) => compare(v, (after as Record<string, unknown>)[k], `${at}.${k}`));
   }
+  // The Agent is replaced by the update: its version and start are meant to change.
+  if (/\.agent\.(version|startedAt)$/.test(at)) return [];
+  // 0.2.0 brings one role of its own (it may watch meetings).
+  if (/\/roles\.total$/.test(at) && after === Number(before) + 1) return [];
   return before === after ? [] : [`${at}: ${JSON.stringify(before)} → ${JSON.stringify(after)}`];
 }

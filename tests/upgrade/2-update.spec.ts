@@ -29,10 +29,11 @@ test(undone ? "an update that fails is taken back, and nothing is lost" : "the u
   // Admin itself is replaced on the way: the page is followed through that, and the Agent is asked at the end.
   let op: Op | undefined;
   await expect(async () => {
-    const r = await page.request.get(`${site}${A}/agent/operations/${id}`).catch(() => null);
-    if (r?.status() === 401) await openAdmin(page);
-    expect(r?.ok()).toBe(true);
-    op = (await r!.json()) as Op;
+    // From the page: only the browser knows this server by its name.
+    const r = await page.evaluate(async (u) => { const r = await fetch(u, { headers: { "X-Riwaq-Request": "1" } }); return { status: r.status, body: r.ok ? await r.json() : null }; }, `${A}/agent/operations/${id}`);
+    if (r.status === 401) await openAdmin(page);
+    expect(r.status).toBe(200);
+    op = r.body as Op;
     expect(["done", "failed"]).toContain(op.state);
   }).toPass({ timeout: 15 * 60_000, intervals: [3_000] });
   await page.screenshot({ path: `../../test-results/upgrade/after-${to}.png`, fullPage: true });

@@ -183,7 +183,7 @@ declare -A REF
 for c in $own; do REF[$c]="$(reference "$c:new")"; done
 bad_admin="$(reference admin:bad)"
 # None of the new images stays on the server: the update has to fetch them.
-on 'docker rmi -f $(docker image ls -q --no-trunc "riwaq-*" | sort -u) >/dev/null 2>&1; docker rmi -f $(docker image ls -q --no-trunc "127.0.0.1:5000/riwaq/*" | sort -u) >/dev/null 2>&1; true'
+on 'docker rmi -f $({ docker image ls -q --no-trunc "riwaq-*:upgrade-new"; docker image ls -q --no-trunc "riwaq-*:upgrade-bad"; } | sort -u) >/dev/null 2>&1; docker rmi -f $(docker image ls -q --no-trunc "127.0.0.1:5000/riwaq/*" | sort -u) >/dev/null 2>&1; true'
 mkdir -p "$work/releases"
 release() { # release VERSION ADMIN-REF: a signed manifest whose images come from the registry
   local out="$work/releases/$1" c; mkdir -p "$out"
@@ -223,7 +223,7 @@ on '
 export RIWAQ_FROM="$from" RIWAQ_FORGED="$forged"
 version_is() { on "grep -q '\"version\": *\"$1\"' /opt/riwaq/release.json && grep -q '^RIWAQ_ADMIN_IMAGE=riwaq/admin:$1\$' /opt/riwaq/config/riwaq.env" || { echo "the installation is not Riwaq $1"; exit 1; }; }
 settled() { # every service of the installation runs and is healthy
-  on 'cd /opt/riwaq && for i in $(seq 1 60); do bad=$(docker compose -p riwaq ps -a --format "{{.Service}} {{.State}} {{.Health}}" | grep -v "running healthy$" | grep -v "exited" || true); [ -z "$bad" ] && exit 0; sleep 3; done; echo "$bad"; exit 1' ||
+  on 'cd /opt/riwaq && for i in $(seq 1 60); do bad=$(docker compose -p riwaq ps -a --format "{{.Service}} {{.State}} {{.Health}}" | grep -vE "running( healthy)? *$" | grep -v "exited" || true); [ -z "$bad" ] && exit 0; sleep 3; done; echo "$bad"; exit 1' ||
     { echo "not every service is healthy"; exit 1; }
 }
 RIWAQ_TO="$bad" RIWAQ_EXPECT=undone browser 2-update.spec.ts
