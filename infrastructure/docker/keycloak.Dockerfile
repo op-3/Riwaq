@@ -12,7 +12,7 @@ COPY packages/design-tokens packages/design-tokens
 COPY infrastructure/keycloak infrastructure/keycloak
 RUN node scripts/build-keycloak-theme.mjs
 
-FROM quay.io/keycloak/keycloak:26.8.4@sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17
+FROM quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
 COPY --from=theme --chown=keycloak:keycloak /src/infrastructure/keycloak/theme/riwaq /opt/keycloak/themes/riwaq
 COPY --chown=keycloak:keycloak infrastructure/keycloak/password-blacklists/common.txt /opt/keycloak/data/password-blacklists/riwaq-common.txt
 # What every installation has in common, built in so that a start only rebuilds for the address settings.
