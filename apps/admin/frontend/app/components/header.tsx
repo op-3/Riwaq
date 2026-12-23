@@ -13,7 +13,7 @@ export function Header({ children }: { children: ReactNode }) {
       {children}
       <div className="flex shrink-0 items-center gap-8">
       <NotificationBell />
-      <Menu label={t("shell.account")} triggerClassName="flex h-40 max-w-220 shrink-0 items-center gap-8 rounded-pill bg-ink ps-4 pe-14 text-small text-on-dark"
+      <Menu label={`${t("shell.account")}: ${me.name}`} triggerClassName="flex h-40 max-w-220 shrink-0 items-center gap-8 rounded-pill bg-ink ps-4 pe-14 text-small text-on-dark"
         trigger={<><Avatar name={me.name} size={32} /><span className="truncate max-md:hidden"><bdi>{me.name}</bdi></span><Icon name="chevron-down" size={14} className="text-on-dark-muted" /></>}
         items={[
           { label: lang === "ar" ? "English" : "العربية", icon: "languages", onSelect: () => setLang(lang === "ar" ? "en" : "ar") },
