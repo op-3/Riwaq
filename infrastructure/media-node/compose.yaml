@@ -62,7 +62,7 @@ services:
   # reaches your network through it.
   relay:
     <<: *service
-    image: coturn/coturn@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f # 4.19.2
+    image: coturn/coturn@sha256:974824bdefa8759b7aa4508daf5066fdd9f5411e925055b6132fb2904aecca01 # 4.19.2
     profiles: [relay]
     entrypoint: ["/bin/sh", "-c"]
     # People who can use only the relay reach the media server through it as well. Both run here, and a server can't always

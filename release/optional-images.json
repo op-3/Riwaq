@@ -1,5 +1,5 @@
 {
-  "meet-relay": { "app": "meet", "version": "4.19.2", "image": "coturn/coturn@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f" },
+  "meet-relay": { "app": "meet", "version": "4.19.2", "image": "coturn/coturn@sha256:974824bdefa8759b7aa4508daf5066fdd9f5411e925055b6132fb2904aecca01" },
   "livekit": { "app": "meet-media", "version": "1.14.1", "image": "livekit/livekit-server@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c" },
   "egress": { "app": "meet-recording", "version": "1.15.0", "image": "livekit/egress@sha256:ac244a40268ce1dd1510fbff6eb529609ec68aceff1602343f79be8ca08c355b" }
 }

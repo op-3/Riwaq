@@ -72,7 +72,7 @@ function composeFile(s) {
     "    labels: {riwaq.env: test}", "    shm_size: 1gb", "    environment:", "      EGRESS_CONFIG_BODY: |", ...egress.split("\n").map((l) => "        " + l),
     `    volumes: [${JSON.stringify(join(out, "recordings") + ":/recordings")}]`,
     `    networks: {internet: {ipv4_address: ${EGRESS}}}`, "    depends_on: [valkey, livekit]");
-  y.push("  relay:", "    image: coturn/coturn:4.19.2@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f",
+  y.push("  relay:", "    image: coturn/coturn:4.19.2-alpine@sha256:974824bdefa8759b7aa4508daf5066fdd9f5411e925055b6132fb2904aecca01",
     "    labels: {riwaq.env: test}",
     `    command: ["-n", "--log-file=stdout", "--listening-ip=${RELAY}", "--relay-ip=${RELAY}", "--external-ip=${RELAY}", "--listening-port=3478", "--min-port=49160", "--max-port=49660", "--use-auth-secret", "--static-auth-secret=${s.turn}", "--realm=riwaq", "--no-tls", "--no-cli", "--no-multicast-peers", "--fingerprint", "--denied-peer-ip=10.0.0.0-10.255.255.255", "--denied-peer-ip=172.16.0.0-172.31.255.255", "--denied-peer-ip=192.168.0.0-192.168.255.255", "--user-quota=24", "--total-quota=1200"]`,
     `    networks: {internet: {ipv4_address: ${RELAY}}}`);

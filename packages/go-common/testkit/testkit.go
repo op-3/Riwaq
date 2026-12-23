@@ -116,7 +116,7 @@ func LDAP(t testing.TB, ldif string) (port int, change func(tool, ldif string)) 
 	return int(p.Num()), change
 }
 
-const KeycloakImage = "quay.io/keycloak/keycloak:26.8.3"
+const KeycloakImage = "quay.io/keycloak/keycloak:26.8.4"
 
 // commonPasswords is the list that the product image carries as well.
 func commonPasswords() string {

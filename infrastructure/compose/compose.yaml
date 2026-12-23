@@ -47,7 +47,7 @@ services:
 
   valkey:
     <<: *service
-    image: valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+    image: valkey/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
     # Sessions only. Nothing is written to disk: losing them signs people out, nothing else.
     # The password reaches it as configuration on standard input, so it never appears among its arguments.
     command: ["sh", "-c", 'printf "requirepass %s\n" "$$VALKEY_PASSWORD" | exec valkey-server - --save "" --appendonly no']
@@ -411,7 +411,7 @@ services:
   # internet, and Riwaq's holds everybody's sessions. In memory only.
   meet-bus:
     <<: *service
-    image: valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+    image: valkey/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
     profiles: [meet-recording]
     command: ["sh", "-c", 'printf "requirepass %s\n" "$$VALKEY_PASSWORD" | exec valkey-server - --save "" --appendonly no --maxmemory 64mb']
     environment: { VALKEY_PASSWORD: "${MEET_BUS_PASSWORD:-}", REDISCLI_AUTH: "${MEET_BUS_PASSWORD:-}" }
@@ -494,7 +494,7 @@ services:
   # out but nothing else on it. No published port. Its signatures are kept in the clamav volume.
   clamav:
     <<: *service
-    image: clamav/clamav-debian:1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a
+    image: clamav/clamav-debian:1.5.5@sha256:cae7b04f62d66416f2355847b4b300df1d6c18244a15cc6ec1733665eafac9a4
     profiles: [scanner]
     environment:
       # Files up to 2,000 MB are checked; larger ones are reported as too large, never passed as clean.

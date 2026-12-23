@@ -20,7 +20,7 @@ services:
     ports: ["127.0.0.1:16379:6379"]
   keycloak:
     <<: *common
-    image: quay.io/keycloak/keycloak:26.8.3
+    image: quay.io/keycloak/keycloak:26.8.4
     command: ["start-dev"]
     volumes:
       - "../keycloak/theme/riwaq:/opt/keycloak/themes/riwaq:ro"
@@ -57,7 +57,7 @@ services:
   # RIWAQ_DEV_SCANNER=1: it uses about a gigabyte of memory (measured 950 MiB once its signatures were loaded).
   clamav:
     <<: *common
-    image: clamav/clamav-debian:1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a
+    image: clamav/clamav-debian:1.5.5@sha256:cae7b04f62d66416f2355847b4b300df1d6c18244a15cc6ec1733665eafac9a4
     profiles: [scanner]
     ports: ["127.0.0.1:13310:3310"]
     environment: { CLAMD_CONF_StreamMaxLength: 2000M, CLAMD_CONF_MaxFileSize: 2000M, CLAMD_CONF_MaxScanSize: 2000M, CLAMD_CONF_AlertExceedsMax: "yes", FRESHCLAM_CHECKS: "12" }

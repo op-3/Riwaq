@@ -28,7 +28,7 @@ licence; their source is available from the projects named.
 
 | Software | Used for | Licence |
 |---|---|---|
-| Keycloak 26.8.3 | Sign-in (Riwaq SSO) | Apache-2.0 |
+| Keycloak 26.8.4 | Sign-in (Riwaq SSO) | Apache-2.0 |
 | PostgreSQL 18 | Databases | PostgreSQL License |
 | Valkey 9.2 | Sessions | BSD-3-Clause |
 | RustFS 1.0.7 | Drive's object storage | Apache-2.0 |

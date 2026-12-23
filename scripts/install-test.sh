@@ -71,8 +71,6 @@ docker run -d --name "$name" --hostname riwaq-server --label riwaq.env=install-t
   -v "$here/$work/bundle:/bundle:ro" -v "$here/$ldap:/ldap:ro" -p "$RIWAQ_TEST_BIND:80:80" -p "$RIWAQ_TEST_BIND:443:443" \
   -p "$RIWAQ_MEDIA_IP:3478:3478/udp" -p "$RIWAQ_MEDIA_IP:3478:3478/tcp" -p "$RIWAQ_MEDIA_IP:7882:7882/udp" -p "$RIWAQ_MEDIA_IP:7881:7881/tcp" riwaq-install-test-server >/dev/null
 for i in $(seq 1 30); do docker exec "$name" systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && break; sleep 1; done
-# As on a server booted by systemd, mounts are shared, so the second backup disk can be mounted later.
-docker exec "$name" mount --make-rshared /
 
 # The bundle is copied as a customer would unpack it: the installer runs from its own directory.
 docker exec "$name" sh -c 'cp -r /bundle /root/riwaq && chmod +x /root/riwaq/install.sh'
@@ -250,4 +248,16 @@ move new.localhost || { echo "the change of address failed"; exit 1; }
 check_site new.localhost riwaq.localhost || { echo "the new address does not work as it should"; exit 1; }
 move riwaq.localhost || { echo "the change back failed"; exit 1; }
 check_site riwaq.localhost new.localhost || { echo "the address changed back does not work"; exit 1; }
+# The server loses power and starts again: everything that ran comes back by itself, the Agent included.
+running() { docker exec "$name" docker ps --filter label=com.docker.compose.project=riwaq --format '{{.Names}}' "$@" | sort; }
+before="$(running)"
+docker kill "$name" >/dev/null && docker start "$name" >/dev/null
+for i in $(seq 1 60); do
+  sleep 5
+  back="$(running 2>/dev/null || true)"
+  [ "$back" = "$before" ] && [ -z "$(running --filter health=starting)$(running --filter health=unhealthy)" ] && break
+done
+[ "$back" = "$before" ] || { echo "after a restart of the server these did not come back:"; comm -23 <(echo "$before") <(echo "$back"); exit 1; }
+echo "everything is back $((i * 5)) s after the restart"
+check_site riwaq.localhost new.localhost || { echo "Riwaq does not answer after a restart of the server"; exit 1; }
 echo "install test passed"

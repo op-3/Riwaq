@@ -234,7 +234,7 @@ test(`${layout}: each product is listed with the full address the installation's
   await signIn(page, "apps");
   type App = { id: string; url: string; address: string; version: string };
   const list = async () => (await page.evaluate(async (base) => (await fetch(`${base}api/v1/apps`, { headers: { "X-Riwaq-Request": "1" } })).json(), admin)).items as App[];
-  await expect.poll(async () => (await list()).find((a) => a.id === "sso")?.version, { timeout: 60_000 }).toBe("26.8.3");
+  await expect.poll(async () => (await list()).find((a) => a.id === "sso")?.version, { timeout: 60_000 }).toBe("26.8.4");
   const apps = await list();
   expect(apps.find((a) => a.id === "admin")?.address).toBe(admin);
   expect(apps.find((a) => a.id === "sso")?.address).toBe(`${sso}/`);
