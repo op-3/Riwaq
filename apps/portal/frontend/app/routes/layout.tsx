@@ -47,7 +47,7 @@ export default function Layout() {
             className="touch-target flex h-44 shrink-0 items-center justify-center gap-8 rounded-pill bg-surface px-16 text-small hover:bg-lav-soft max-md:w-44 max-md:px-0">
             <Icon name="languages" size={18} /><span className="max-md:hidden">{t(`langName.${other}`)}</span>
           </button>
-          <Menu label={t("menu.account")} className="min-w-240"
+          <Menu label={`${t("menu.account")}: ${me.name}`} className="min-w-240"
             triggerClassName="flex h-44 min-w-0 max-w-260 items-center gap-10 rounded-pill bg-ink ps-4 pe-14 text-small text-on-dark max-md:bg-transparent max-md:p-0"
             trigger={<><Avatar name={me.name} size={36} className="max-md:size-44!" /><span className="truncate max-md:hidden"><bdi>{me.name}</bdi></span><Icon name="chevron-down" size={14} className="text-on-dark-muted max-md:hidden" /></>}
             items={[

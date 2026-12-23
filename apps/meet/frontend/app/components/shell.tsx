@@ -25,7 +25,7 @@ export function Rail({ me }: { me: Me }) {
       <span aria-current="page" title={t("brand.meet")} className="flex size-60 items-center justify-center rounded-lg bg-ink-2"><img src={meetIcon} alt="" width={44} height={44} /></span>
       <a href={me.portal} aria-label={t("nav.allApps")} title={t("nav.allApps")} className="flex size-60 items-center justify-center rounded-lg hover:bg-ink-2"><img src={portalIcon} alt="" width={44} height={44} /></a>
       <div className="mt-auto">
-        <Menu label={t("menu.account")} className="min-w-240" triggerClassName="flex size-52 items-center justify-center rounded-pill"
+        <Menu label={`${t("menu.account")}: ${me.name}`} className="min-w-240" triggerClassName="flex size-52 items-center justify-center rounded-pill"
           trigger={<Avatar name={me.name} size={44} />}
           items={[
             { label: `${t("menu.language")}: ${t(`langName.${other}`)}`, icon: "languages", onSelect: () => setLang(other) },
