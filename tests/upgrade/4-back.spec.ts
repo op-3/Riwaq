@@ -20,6 +20,7 @@ test("restoring the update's backup brings the previous version and its data bac
   const v = await api<{ installed: { version: string } }>(page, "GET", `${A}/updates`);
   expect(v.installed.version).toBe(env("RIWAQ_FROM"));
   await expect(async () => { await page.goto(`${site}/drive/`); await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 3_000 }); }).toPass({ timeout: 90_000 });
+  await expect(async () => { expect((await api<{ running: unknown }>(page, "GET", `${A}/security/authorities`)).running).toBeNull(); }).toPass({ timeout: 90_000 });
   const { backups: _, audit: __, ...before } = saved();
   expect(compare(before, await snapshot(page))).toEqual([]);
 });

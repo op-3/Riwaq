@@ -43,6 +43,8 @@ test(undone ? "an update that fails is taken back, and nothing is lost" : "the u
   await expect(async () => { const v = await api<{ installed: { version: string } }>(page, "GET", `${A}/updates`); expect(v.installed.version).toBe(undone ? env("RIWAQ_FROM") : to); }).toPass({ timeout: 90_000 });
   // The same people, groups, roles, sources, rules, files, versions and shares as before, to the byte.
   await expect(async () => { await page.goto(`${site}/drive/`); await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 3_000 }); }).toPass({ timeout: 90_000 });
+  // The Agent replaces itself last, and takes no other work until it has.
+  await expect(async () => { expect((await api<{ running: unknown }>(page, "GET", `${A}/security/authorities`)).running).toBeNull(); }).toPass({ timeout: 90_000 });
   const before = saved(), after = await snapshot(page);
   const { backups, audit, ...rest } = before as Record<string, unknown> & { backups: { backups?: { id: string }[]; items?: { id: string }[] }; audit: { items: { id: string }[] } };
   expect(compare(rest, after)).toEqual([]);
