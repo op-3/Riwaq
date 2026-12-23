@@ -524,6 +524,9 @@ func (r *Room) expire() {
 	r.timeLimit(now)
 	r.breakoutTick(now)
 	r.watchTick(now)
+	if r.started() && r.mode.Mode == "" && len(r.peers) > 0 {
+		r.reconsider("available_again") // people were told that Meet keeps trying
+	}
 	if r.cfg.Events != nil && now.Sub(r.metered) >= time.Minute {
 		r.metered = now
 		for _, id := range r.order {

@@ -303,6 +303,35 @@ func TestServerLostMovesTheMeeting(t *testing.T) {
 	}
 }
 
+func TestTheMeetingGoesOnWhenAServerIsBack(t *testing.T) {
+	media := &fakeMedia{up: true}
+	r := newRoom(t, media, MediaPolicy{Default: "sfu", Allowed: []Mode{Server}})
+	a := join(t, r, "a", Caps{})
+	b := join(t, r, "b", Caps{})
+	set := func(up bool) { media.mu.Lock(); media.up = up; media.mu.Unlock() }
+	mode := func() (v ModeView) { r.Do(func(r *Room) { v = r.mode }); return }
+	set(false)
+	r.Do(func(r *Room) { r.ServerLost() })
+	if v := mode(); v.Mode != "" || v.Reason != "server_unavailable" {
+		t.Fatalf("without a server: %+v", v)
+	}
+	lost := mode().Epoch
+	r.Do(func(r *Room) { r.expire() })
+	if v := mode(); v.Epoch != lost {
+		t.Fatalf("people were told again although nothing changed: %+v", v)
+	}
+	set(true)
+	r.Do(func(r *Room) { r.expire() })
+	if v := mode(); v.Mode != Server || v.Epoch != lost+1 {
+		t.Fatalf("with the server back: %+v", v)
+	}
+	for _, p := range []*member{a, b} {
+		if w := p.after(int(lost)); modeOf(w)["mode"] != "sfu" {
+			t.Fatalf("they were not told: %v", modeOf(w))
+		}
+	}
+}
+
 func TestLiveConnectionLimits(t *testing.T) {
 	r := newRoom(t, &fakeMedia{}, all)
 	tickets := &Tickets{}

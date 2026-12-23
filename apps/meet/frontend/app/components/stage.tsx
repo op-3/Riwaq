@@ -13,7 +13,7 @@ import { useCompact, useMedia } from "../lib/media-query";
 import { Video } from "./preview";
 
 type Want = (peer: string, source: Source, size: { width: number; height: number } | null) => void;
-type Tile = { id: string; name: string; peer?: PeerView; cam?: MediaStreamTrack | null; self?: boolean; speaking: boolean; muted: boolean };
+type Tile = { id: string; name: string; initials?: string; peer?: PeerView; cam?: MediaStreamTrack | null; self?: boolean; speaking: boolean; muted: boolean };
 
 export type StageProps = {
   s: EngineState; media: LocalMedia; mirror: boolean; screen: MediaStreamTrack | null; speakerId: string; watching?: boolean;
@@ -84,7 +84,7 @@ export function Stage({ s, media, mirror, screen, speakerId, watching, layout = 
   const tiles: Tile[] = useMemo(() => [
     // A picture is shown only while its owner's camera is on: what is left of a stopped one would stand still.
     ...s.peers.map((p) => ({ id: p.id, name: p.name, peer: p, cam: seeing && p.media.cam ? s.tracks[p.id]?.cam : null, speaking: (s.speaking[p.id] ?? 0) > 0.1, muted: !p.media.mic })),
-    ...(watching ? [] : [{ id: me, name: t("room.you"), self: true, cam: media.camOn ? media.cam : null, speaking: false, muted: !media.micOn }]),
+    ...(watching ? [] : [{ id: me, name: t("room.you"), initials: s.self?.name, self: true, cam: media.camOn ? media.cam : null, speaking: false, muted: !media.micOn }]),
   ], [watching, seeing, me, s.peers, s.tracks, s.speaking, media.cam, media.camOn, media.micOn, t]);
 
   const shared = seeing ? s.peers.find((p) => p.media.screen && s.tracks[p.id]?.screen) : undefined;
@@ -197,7 +197,7 @@ function TileView({ tile, mirror, className, small, want, pinned, onPin }: { til
   return (
     <div ref={ref} data-tile={tile.self ? "self" : tile.id} className={cx("group relative overflow-hidden rounded-lg bg-ink-2", className)}>
       {tile.cam ? <Video track={tile.cam} mirror={tile.self && mirror} /> : (
-        <div className="flex size-full items-center justify-center"><Avatar name={tile.name} size={small ? 48 : 72} /></div>
+        <div className="flex size-full items-center justify-center"><Avatar name={tile.initials || tile.name} size={small ? 48 : 72} /></div>
       )}
       {tile.speaking && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-lg ring-2 ring-lav-deep ring-inset" />}
       <span className="absolute start-6 bottom-6 flex max-w-[calc(100%-12px)] items-center gap-6 rounded-pill bg-ink/70 px-10 py-4 text-caption">
