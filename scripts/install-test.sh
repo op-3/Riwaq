@@ -75,6 +75,11 @@ for i in $(seq 1 30); do docker exec "$name" systemctl is-system-running 2>/dev/
 # The bundle is copied as a customer would unpack it: the installer runs from its own directory.
 docker exec "$name" sh -c 'cp -r /bundle /root/riwaq && chmod +x /root/riwaq/install.sh'
 
+# RIWAQ_TEST_STORE=classic: a server whose Docker keeps images as before version 29, where an image has another identity.
+if [ "${RIWAQ_TEST_STORE:-}" = classic ]; then
+  docker exec "$name" sh -c 'mkdir -p /etc/docker && echo "{\"features\":{\"containerd-snapshotter\":false}}" > /etc/docker/daemon.json'
+fi
+
 # --- Install -------------------------------------------------------------------------------------------------------
 # An unsupported option and a missing bundle file are refused before anything changes.
 if docker exec "$name" /root/riwaq/install.sh --frobnicate >/dev/null 2>&1; then echo "an unknown option was accepted"; exit 1; fi
@@ -93,6 +98,7 @@ docker exec "$name" rm -rf /root/changed /root/unsigned
 echo "Installing (Docker comes from Docker's repository; this takes a few minutes)"
 docker exec "$name" /root/riwaq/install.sh --yes --address "$RIWAQ_TEST_BIND" | tee "$work/install.out"
 first="$(sed -n 's/^  Setup code: *//p' "$work/install.out")"
+docker exec "$name" docker info --format 'image store: {{.Driver}} {{.DriverStatus}}'
 # A rerun keeps the secrets and gives a new code; the first one stops working.
 docker exec "$name" /root/riwaq/install.sh --yes --address "$RIWAQ_TEST_BIND" >"$work/install2.out"
 code="$(sed -n 's/^  Setup code: *//p' "$work/install2.out")"

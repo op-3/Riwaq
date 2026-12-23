@@ -330,3 +330,20 @@ func TestBackchannelLogout(t *testing.T) {
 		t.Fatalf("session survived logout of the person: %d", s)
 	}
 }
+
+// Keycloak 26.8.4 lets its administrator store any attribute on an account that comes from a directory.
+func TestAStoredIDIsNotBelievedOnADirectoryAccount(t *testing.T) {
+	derived := DirectoryUserID("link", "entry")
+	for want, c := range map[string]claims{
+		"0190-user": {RiwaqID: "0190-user"},
+		derived:     {RiwaqID: "0190-somebody-else", DirLink: "link", DirEntry: "entry"},
+		"":          {RiwaqID: "0190-somebody-else", DirLink: "link"},
+	} {
+		if got := c.owner(); got != want {
+			t.Errorf("%+v belongs to %q, not %q", c, got, want)
+		}
+	}
+	if got := (claims{DirLink: "link", DirEntry: "entry"}).owner(); got != derived {
+		t.Errorf("a directory account belongs to %q", got)
+	}
+}

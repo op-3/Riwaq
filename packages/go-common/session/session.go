@@ -104,12 +104,24 @@ type claims struct {
 // directoryIDs is the namespace of the IDs below. It must never change.
 var directoryIDs = uuid.MustParse("5f0c7a0e-6d3b-5c53-9a40-52697761710a")
 
-// DirectoryUserID is the Riwaq ID of someone who comes from a directory. Keycloak allows no change at all to such an
-// account, so the ID can't be stored on it as it is for everyone else. It is derived from the directory (an ID that
+// DirectoryUserID is the Riwaq ID of someone who comes from a directory. Such an account belongs to its directory, so
+// the ID isn't stored on it as it is for everyone else. It is derived from the directory (an ID that
 // Keycloak chose) and the entry's permanent ID in that directory. A directory can therefore never produce the ID of
 // someone else, and a person who leaves and returns is the same person.
 func DirectoryUserID(link, entry string) string {
 	return uuid.NewSHA1(directoryIDs, []byte(link+"\x00"+entry)).String()
+}
+
+// owner is the Riwaq ID of the person the token is about, or "" when the account isn't set up for Riwaq. The ID of an
+// account from a directory is always derived: one that somebody stored on the account is never believed.
+func (c claims) owner() string {
+	switch {
+	case c.DirLink == "" && c.DirEntry == "":
+		return c.RiwaqID
+	case c.DirLink == "" || c.DirEntry == "":
+		return ""
+	}
+	return DirectoryUserID(c.DirLink, c.DirEntry)
 }
 
 func New(cfg Config, kv valkey.Client, box *seal.Box) (*Manager, error) {
@@ -266,9 +278,7 @@ func (m *Manager) build(ctx context.Context, token *oauth2.Token, prev *record) 
 	if err := idt.Claims(&c); err != nil {
 		return nil, err
 	}
-	if c.RiwaqID == "" && c.DirEntry != "" && c.DirLink != "" {
-		c.RiwaqID = DirectoryUserID(c.DirLink, c.DirEntry)
-	}
+	c.RiwaqID = c.owner()
 	if c.RiwaqID == "" || c.SID == "" {
 		return nil, httpx.E(http.StatusForbidden, "unknown_account", "This account is not set up for Riwaq.")
 	}

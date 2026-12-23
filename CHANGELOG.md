@@ -38,6 +38,12 @@ All notable changes to Riwaq are recorded here. The format follows
 - Four Admin pages kept a single column on wide screens.
 - Restarting a service whose name has a hyphen showed its internal name.
 
+### Security
+
+- The identity of a person from a directory is always worked out from the directory. Before, an identity stored on
+  their account by an administrator of Keycloak itself would have been believed.
+- Keycloak 26.8.4, with its makers' fixes for sixteen published vulnerabilities, and newer builds of Valkey and ClamAV.
+
 ### Changed
 
 - Offline packages are split only when they are larger than GitHub accepts. Meet's media

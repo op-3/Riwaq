@@ -87,9 +87,10 @@ func TestDirectory(t *testing.T) {
 	if _, err := kc.do(ctx, http.MethodGet, realm("/users/"+lina.ID), nil, &raw); err != nil {
 		t.Fatal(err)
 	}
-	raw["attributes"].(map[string]any)["riwaq_id"] = []string{"0190f000-0000-7000-8000-000000000001"} // Dana's
+	// A Riwaq ID stored on it would not be believed either: see owner in packages/go-common/session.
+	raw["lastName"], raw["email"] = "Khoury", "someone.else@wahat.example"
 	if _, err := kc.do(ctx, http.MethodPut, realm("/users/"+lina.ID), raw, nil); err == nil {
-		t.Error("a directory account was given the Riwaq ID of someone else")
+		t.Error("a directory account was given another name and address")
 	}
 	if err := kc.SetDirectoryUser(ctx, lina.ID, Person{Lang: "ar", Enabled: false}); err != nil {
 		t.Errorf("suspend: %v", err)
