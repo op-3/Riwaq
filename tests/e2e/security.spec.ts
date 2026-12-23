@@ -24,7 +24,7 @@ test("the security overview and the history of changes", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Super administrators" }).locator("..")).toContainText(n(f.superAdmins));
   await expect(page.getByRole("heading", { name: "Failed sign-ins" }).locator("..")).toContainText(n(f.failedSignIns));
   await expect(page.getByRole("heading", { name: "Refused actions" }).locator("..")).toContainText(n(f.refused));
-  await expect(page.getByText(/Files shared outside the organization are not shown/)).toBeVisible();
+  await expect(page.getByText(/^Links that open files outside the organization are counted in Drive administration\./)).toBeVisible();
   await sound(page, "security-en");
 
   // A recommendation leads to where it is acted on.

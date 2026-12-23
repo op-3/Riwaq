@@ -194,7 +194,7 @@ test("Drive refuses a person whose access is taken away, on the next request", a
   // Admin's API is called from Admin's own pages.
   await page.goto("http://localhost:5181/admin/apps");
   await call(page, "PUT", `/apps/drive/people/${me.id}`, { allow: false, until: null });
-  await until(page, "my-drive", () => expect(page.getByRole("heading", { level: 2, name: "You don’t have Drive" })).toBeVisible({ timeout: 2_000 }));
+  await until(page, "my-drive", () => expect(page.getByRole("heading", { level: 1, name: "You don’t have Drive" })).toBeVisible({ timeout: 2_000 }));
   // The API refuses too, not only the page.
   const status = await page.evaluate(async () => (await fetch("/drive/api/v1/items", { headers: { "X-Riwaq-Request": "1" } })).status);
   expect(status).toBe(403);

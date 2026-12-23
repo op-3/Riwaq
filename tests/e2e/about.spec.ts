@@ -12,7 +12,7 @@ test("settings show what this installation is made of", async ({ page }) => {
   await expect(row("Built with")).toContainText(s.runtime);
   await expect(row("License")).toHaveText("AGPL-3.0");
   await expect(page.getByRole("img", { name: "Riwaq" })).toBeVisible();
-  await expect(page.getByText(/memory and disks are not shown/)).toBeVisible();
+  await expect(page.getByText("The server's processor, memory and disk are in Monitoring.")).toBeVisible();
   await sound(page, "about-en");
 
   // The other tab of Settings is one click away, and back.
