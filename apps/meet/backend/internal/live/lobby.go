@@ -228,6 +228,7 @@ func (r *Room) moderate(p *Peer, m *In) bool {
 		}
 		before := t.Who.Runs()
 		t.Who.Role = want
+		r.permit(t)
 		r.broadcast("", out{T: "peer", Peer: ptr(t.view())})
 		if t.Who.Runs() != before {
 			if t.Who.Runs() {

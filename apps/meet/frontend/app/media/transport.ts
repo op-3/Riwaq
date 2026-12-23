@@ -1,3 +1,4 @@
+import type { Watch } from "./limits";
 import type { LegStats } from "./stats";
 import type { Mode } from "./types";
 
@@ -34,6 +35,8 @@ export interface Transport {
   signal(from: string, data: unknown): void;
   /** Ask for a participant's video at a size (server mode subscribes accordingly); null when not shown. */
   want(peer: string, source: Source, size: { width: number; height: number } | null): void;
+  /** What this person receives: less, or no video at all, to spare their connection. Nobody else gets less. */
+  watch(w: Watch): void;
   measure(): Promise<Measured>;
   close(): void;
 }

@@ -1,3 +1,4 @@
+import type { Limits } from "../media/limits";
 import { createClient } from "@riwaq/api-client";
 
 /** Meet's public path: "/meet/" on a shared domain, "/" on its own. */
@@ -101,6 +102,8 @@ export type Door = {
   guests: boolean; people: number; present?: string[]; settings: Settings;
   /** Present when the meeting can be recorded: who may start it, and the organization's rules for the file. */
   recording?: { hosts: boolean; me: boolean; access: "meeting" | "organizer" | "organization"; months: number };
+  /** The organization's limits on what each device sends, and what it may do with the picture and sound. */
+  media?: Limits & { noise: boolean; backgrounds: boolean };
   /** Live captions can be turned on in this meeting now. */
   captions: boolean;
 };

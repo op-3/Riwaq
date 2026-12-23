@@ -20,6 +20,8 @@ type fakeMedia struct {
 	gave     map[string]Node
 	suspects int
 	node     string // the server Assign gives; "": n1
+	permits  []string
+	evicted  []string
 }
 
 func (f *fakeMedia) Available() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.up }
@@ -43,6 +45,16 @@ func (f *fakeMedia) Token(n Node, room string, g Grant) (string, error) {
 	return "token-for-" + g.Identity, nil
 }
 func (f *fakeMedia) Release(string) {}
+func (f *fakeMedia) Permit(_, id string, s []string) {
+	f.mu.Lock()
+	f.permits = append(f.permits, id+":"+strings.Join(s, " "))
+	f.mu.Unlock()
+}
+func (f *fakeMedia) Evict(_, id string) {
+	f.mu.Lock()
+	f.evicted = append(f.evicted, id)
+	f.mu.Unlock()
+}
 func (f *fakeMedia) Suspect(string) { f.mu.Lock(); f.suspects++; f.mu.Unlock() }
 
 type fakeRelay struct{}

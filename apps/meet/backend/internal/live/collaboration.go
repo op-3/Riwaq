@@ -63,6 +63,15 @@ type RoomState struct {
 	Captions CaptionsView `json:"captions"`
 	// Watched: a supervisor watches; everyone sees who, also those who come in meanwhile.
 	Watched *WatchView `json:"watched,omitempty"`
+	// Guest, for a guest only: what the organization keeps from them.
+	Guest *GuestLimits `json:"guest,omitempty"`
+	// Spotlight is whom a host shows large to everyone: a participant's ID.
+	Spotlight string `json:"spotlight,omitempty"`
+}
+
+type GuestLimits struct {
+	NoChat  bool `json:"noChat,omitempty"`
+	NoShare bool `json:"noShare,omitempty"`
 }
 
 type poll struct {
@@ -121,7 +130,10 @@ func (q *poll) view(p *Peer) PollView {
 // state is the room's shared state for one person.
 func (r *Room) state(p *Peer) RoomState {
 	s := RoomState{Rules: r.rules, Chat: slices.Clone(r.chat), Polls: []PollView{}, Recording: r.rec.view,
-		Captions: r.captionsView(p), Watched: r.Watched()}
+		Captions: r.captionsView(p), Watched: r.Watched(), Spotlight: r.spotlight}
+	if p.Who.Guest {
+		s.Guest = &GuestLimits{NoChat: r.cfg.GuestsNoChat, NoShare: r.cfg.GuestsNoShare}
+	}
 	if s.Chat == nil {
 		s.Chat = []ChatView{}
 	}
@@ -150,7 +162,7 @@ func (r *Room) collaborate(p *Peer, m *In) bool {
 		}
 	case "vote":
 		r.vote(p, m.PollID, m.Choices)
-	case "lower", "lower_all", "mute", "mute_all", "ask_unmute", "rules", "poll_new", "poll_end", "poll_share":
+	case "lower", "lower_all", "mute", "mute_all", "ask_unmute", "rules", "poll_new", "poll_end", "poll_share", "spotlight":
 		if !p.Who.Runs() {
 			r.send(p, out{T: "refused", Reason: "not_host", ID: m.T})
 			return true
@@ -165,6 +177,10 @@ func (r *Room) collaborate(p *Peer, m *In) bool {
 func (r *Room) say(p *Peer, m *In) {
 	if !p.Who.Runs() && r.rules.Chat != "everyone" {
 		r.send(p, out{T: "refused", Reason: "chat_" + r.rules.Chat, ID: "chat"})
+		return
+	}
+	if p.Who.Guest && r.cfg.GuestsNoChat {
+		r.send(p, out{T: "refused", Reason: "chat_guests", ID: "chat"})
 		return
 	}
 	if r.cfg.E2EE {
@@ -276,6 +292,7 @@ func (r *Room) host(p *Peer, m *In) {
 		}
 		// Being asked lets them turn it on even while the rules don't; it is still their choice.
 		t.mayUnmute = true
+		r.permit(t)
 		r.send(t, out{T: "unmute_ask", From: p.ID})
 	case "rules":
 		if m.Rules == nil || !m.Rules.valid() || *m.Rules == r.rules {
@@ -288,17 +305,27 @@ func (r *Room) host(p *Peer, m *In) {
 				r.peers[id].mayUnmute = false
 			}
 		}
+		for _, id := range r.order {
+			r.permit(r.peers[id])
+		}
 		r.broadcast("", out{T: "rules", Extra: r.rules, From: p.ID})
 		// Someone sharing who may no longer share stops.
 		if r.rules.Share == "hosts" {
 			for _, id := range r.order {
-				if t := r.peers[id]; t.media.Screen && !t.Who.Runs() {
+				if t := r.peers[id]; t.media.Screen && !r.mayShare(t) {
 					t.media.Screen = false
 					r.send(t, out{T: "stop_share", Reason: "share_hosts"})
 					r.broadcast("", out{T: "peer", Peer: ptr(t.view())})
 				}
 			}
 		}
+	case "spotlight":
+		// Someone shown large to everyone; "" ends it.
+		if m.ID != "" && r.peers[m.ID] == nil || m.ID == r.spotlight {
+			return
+		}
+		r.spotlight = m.ID
+		r.broadcast("", out{T: "spotlight", ID: m.ID, From: p.ID})
 	case "poll_new":
 		if r.cfg.E2EE { // questions and answers would be readable here
 			r.send(p, out{T: "refused", Reason: "e2ee", ID: m.T})
@@ -352,8 +379,37 @@ func (r *Room) mute(t, by *Peer, why string) {
 		return
 	}
 	t.media.Mic = false
+	r.permit(t) // held off while the rules keep microphones off
 	r.send(t, out{T: "muted", From: by.ID, Reason: why})
 	r.broadcast(t.ID, out{T: "peer", Peer: ptr(t.view())})
+}
+
+func (r *Room) mayShare(p *Peer) bool {
+	return p.Who.Runs() || r.rules.Share != "hosts" && !(p.Who.Guest && r.cfg.GuestsNoShare)
+}
+
+// publishes is what someone may send to the media server now.
+func (r *Room) publishes(p *Peer) []string {
+	s := []string{"camera"}
+	if p.Who.Runs() || r.rules.Unmute || p.mayUnmute || p.media.Mic {
+		s = append(s, "microphone")
+	}
+	if r.mayShare(p) {
+		s = append(s, "screen_share", "screen_share_audio")
+	}
+	return s
+}
+
+// permit tells the media server when what someone may send has changed.
+func (r *Room) permit(p *Peer) {
+	if p.granted == "" || r.mode.Mode != Server || p.Who.Role == RoleWatcher {
+		return
+	}
+	s := r.publishes(p)
+	if g := "receive " + strings.Join(s, " "); g != p.granted {
+		p.granted = g
+		r.cfg.Media.Permit(r.cfg.ID, p.ID, s)
+	}
 }
 
 // mediaAllowed holds what someone's page reports to the rules: a microphone the rules keep off stays off, and a
@@ -366,9 +422,13 @@ func (r *Room) mediaAllowed(p *Peer, want MediaState) MediaState {
 		want.Mic = false
 		r.send(p, out{T: "muted", Reason: "locked"})
 	}
-	if want.Screen && !p.media.Screen && r.rules.Share == "hosts" {
+	if want.Screen && !r.mayShare(p) {
 		want.Screen = false
-		r.send(p, out{T: "stop_share", Reason: "share_hosts"})
+		why := "share_hosts"
+		if r.rules.Share != "hosts" {
+			why = "share_guests"
+		}
+		r.send(p, out{T: "stop_share", Reason: why})
 	}
 	return want
 }

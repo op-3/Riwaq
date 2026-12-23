@@ -124,14 +124,14 @@ export class Secrecy {
     const next = { index: last ? (last.index + 1) % RING : 0, raw: crypto.getRandomValues(new Uint8Array(32)) };
     this.mine = [...this.mine.slice(-(RING - 1)), next];
     this.give([...this.others.keys()], ask);
-    const use = () => {
+    const take = () => {
       this.switching = undefined;
       this.inUse = next;
       if (!this.closed) this.ev.mediaKey(this.self, next.raw, next.index);
     };
     clearTimeout(this.switching);
-    if (this.inUse) this.switching = setTimeout(use, SWITCH);
-    else use();
+    if (this.inUse) this.switching = setTimeout(take, SWITCH);
+    else take();
   }
 
   private give(ids: string[], ask = false) {

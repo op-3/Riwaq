@@ -437,15 +437,15 @@ func (rs *Recordings) share(ctx context.Context, row db.Recording, item uuid.UUI
 	}
 	switch pol.RecordingAccess {
 	case "organization":
-		return rs.Drive.Access(ctx, row.OwnerID, item, nil, true)
+		return rs.Drive.Access(ctx, row.OwnerID, item, nil, true, pol.RecordingLinks)
 	case "meeting":
 		viewers, err := rs.Service.q().RecordingViewers(ctx, row.MeetingID)
 		if err != nil {
 			return "", err
 		}
-		return rs.Drive.Access(ctx, row.OwnerID, item, viewers, false)
+		return rs.Drive.Access(ctx, row.OwnerID, item, viewers, false, pol.RecordingLinks)
 	}
-	return "", nil
+	return rs.Drive.Access(ctx, row.OwnerID, item, nil, false, pol.RecordingLinks)
 }
 
 // retry waits longer after each try; a refusal that can't change, or three days of trying, fails the recording.

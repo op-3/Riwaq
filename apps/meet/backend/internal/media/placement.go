@@ -3,6 +3,7 @@ package media
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"net/netip"
 	"net/url"
@@ -100,10 +101,16 @@ type Placement struct {
 	// Moved is told about meetings whose server stopped answering or was put into maintenance.
 	Moved func(rooms []string)
 	Log   *slog.Logger
+	// holding: by room and participant, what they may publish (nil: nothing, they are out), while it is being applied.
+	holding map[string][]string
+	// evictEvery is the time between two removals of the same person, evictFor how long they go on: the tokens
+	// LiveKit gives a connected page to come back with are good for ten minutes.
+	evictEvery, evictFor time.Duration
 }
 
 func NewPlacement() *Placement {
-	return &Placement{nodes: map[string]*node{}, rooms: map[string]string{}, recording: map[string]bool{}, near: map[string]string{}, drained: map[string]bool{}, how: Closest, People: 2, Log: slog.Default()}
+	return &Placement{nodes: map[string]*node{}, rooms: map[string]string{}, recording: map[string]bool{}, near: map[string]string{}, drained: map[string]bool{}, how: Closest, People: 2, Log: slog.Default(),
+		evictEvery: 15 * time.Second, evictFor: 10*time.Minute + 30*time.Second}
 }
 
 // Set replaces the list of servers (after an administrator changed it). Health already known is kept.
@@ -297,6 +304,7 @@ func (p *Placement) down(n *node, now time.Time, err error) []string {
 	was := h.Up
 	if h.Up || h.Since.IsZero() {
 		h.Since = now
+		p.Log.Warn("media server down", "server", n.cfg.ID, "error", err) // once, not at every check while it stays down
 	}
 	h.Up = false
 	var moved []string
@@ -310,7 +318,6 @@ func (p *Placement) down(n *node, now time.Time, err error) []string {
 			n.lost[room] = true
 		}
 	}
-	p.Log.Warn("media server down", "server", n.cfg.ID, "error", err)
 	if was {
 		p.tell(Happened{Server: n.cfg.ID, Name: n.cfg.Name, Kind: "down"})
 	}
@@ -352,6 +359,69 @@ func (p *Placement) Suspect(room string) {
 		p.mu.Unlock()
 		if len(moved) > 0 && p.Moved != nil {
 			p.Moved(moved)
+		}
+	}()
+}
+
+// Permit and Evict run beside the room: what is asked for last holds, and a server that doesn't answer delays nobody.
+func (p *Placement) Permit(room, identity string, publish []string) {
+	p.enforce(room, identity, publish)
+}
+
+// Evict takes someone off the room's server, and again until any token they hold has run out: a page that keeps
+// its token could come back with it.
+func (p *Placement) Evict(room, identity string) { p.enforce(room, identity, nil) }
+
+func (p *Placement) enforce(room, identity string, publish []string) {
+	key := room + "/" + identity
+	p.mu.Lock()
+	if p.holding == nil {
+		p.holding = map[string][]string{}
+	}
+	_, busy := p.holding[key]
+	p.holding[key] = publish
+	p.mu.Unlock()
+	if busy {
+		return // the one at work sees the change
+	}
+	go func() {
+		var done []string
+		until := time.Now().Add(p.evictFor)
+		evicting := false
+		for {
+			p.mu.Lock()
+			want := p.holding[key]
+			srv := p.nodes[p.rooms[room]]
+			if srv == nil || want != nil && done != nil && slices.Equal(want, done) || time.Now().After(until) {
+				delete(p.holding, key)
+				p.mu.Unlock()
+				return
+			}
+			s := srv.cfg.Server
+			p.mu.Unlock()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			var err error
+			if want == nil {
+				if !evicting {
+					evicting, until = true, time.Now().Add(p.evictFor)
+				}
+				err = s.Remove(ctx, room, identity)
+			} else {
+				err = s.Allow(ctx, room, identity, want)
+				if e := (*APIError)(nil); errors.As(err, &e) && e.Code == "not_found" {
+					err = nil // not connected: their next token carries it
+				}
+				if err == nil {
+					done = want
+				}
+			}
+			cancel()
+			if err != nil {
+				p.Log.Warn("media server did not apply a change of rights", "room", room, "error", err)
+				time.Sleep(time.Second)
+			} else if want == nil {
+				time.Sleep(p.evictEvery)
+			}
 		}
 	}()
 }

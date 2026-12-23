@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isBackdrop, type Backdrop, type Behind } from "./background";
 
 /** Why a device is not available: the person or the browser said no, another app holds it, or there is none. */
-export type DeviceProblem = "blocked" | "in_use" | "none" | "failed";
+export type DeviceProblem = "blocked" | "in_use" | "none" | "failed" | "effect";
 
 export type LocalMedia = {
   mic: MediaStreamTrack | null;
@@ -16,6 +17,8 @@ export type LocalMedia = {
   micId: string;
   camId: string;
   speakerId: string;
+  /** What is shown behind the person; changing: being prepared. */
+  backdrop: Backdrop;
 };
 
 type Kind = "mic" | "cam";
@@ -28,18 +31,21 @@ const problem = (e: unknown): DeviceProblem => {
   return "failed";
 };
 
-const VIDEO: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+const video = (height: number): MediaTrackConstraints => ({ width: { ideal: Math.round(height * 16 / 9) }, height: { ideal: height }, frameRate: { ideal: 30, max: 30 } });
+
+const kept = () => { const s = localStorage.getItem("riwaq.meet.background") ?? ""; return isBackdrop(s) ? s : ""; };
 const AUDIO: MediaTrackConstraints = { echoCancellation: true, autoGainControl: true };
 
 /**
  * This device's camera and microphone. A device that is turned off is stopped, not only muted, so its light goes
  * off; turning it on asks for it again. Choices of device are kept in this browser.
  */
-export function useLocalMedia(initial: { mic: boolean; cam: boolean; noise: boolean }) {
+export function useLocalMedia(initial: { mic: boolean; cam: boolean; noise: boolean; height?: number; backdrops?: boolean; blur?: boolean }) {
+  const height = initial.height ?? 720, backdrops = initial.backdrops ?? false;
   const [m, setM] = useState<LocalMedia>(() => ({
     mic: null, cam: null, micOn: initial.mic, camOn: initial.cam, asking: false, devices: [],
     micId: localStorage.getItem("riwaq.meet.mic") ?? "", camId: localStorage.getItem("riwaq.meet.cam") ?? "",
-    speakerId: localStorage.getItem("riwaq.meet.speaker") ?? "",
+    speakerId: localStorage.getItem("riwaq.meet.speaker") ?? "", backdrop: !backdrops ? "" : localStorage.getItem("riwaq.meet.background") === null && initial.blur ? "blur" : kept(),
   }));
   const ref = useRef(m);
   ref.current = m;
@@ -52,6 +58,8 @@ export function useLocalMedia(initial: { mic: boolean; cam: boolean; noise: bool
   // What is open or being opened now, outside React's state: an answer from the browser that comes after the device
   // was turned off, or asked for again, is for nobody, and its light must go off.
   const opened = useRef({ mic: { turn: 0, track: null as MediaStreamTrack | null, lost: -Infinity }, cam: { turn: 0, track: null as MediaStreamTrack | null, lost: -Infinity } });
+  const effect = useRef<Behind | null>(null);
+  const backdrop = useRef(m.backdrop);
   const waiting = useRef(0);
 
   const close = useCallback((kind: Kind) => {
@@ -59,6 +67,7 @@ export function useLocalMedia(initial: { mic: boolean; cam: boolean; noise: bool
     o.turn++;
     o.track?.stop();
     o.track = null;
+    if (kind === "cam") { effect.current?.stop(); effect.current = null; }
   }, []);
 
   const open = useCallback(async (kind: Kind, deviceId: string): Promise<MediaStreamTrack | null> => {
@@ -66,7 +75,7 @@ export function useLocalMedia(initial: { mic: boolean; cam: boolean; noise: bool
     const turn = ++o.turn;
     const want = kind === "mic"
       ? { audio: { ...AUDIO, noiseSuppression: initial.noise, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } }
-      : { video: { ...VIDEO, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } };
+      : { video: { ...video(height), ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } };
     waiting.current++;
     setM((x) => ({ ...x, asking: true }));
     try {
@@ -76,8 +85,31 @@ export function useLocalMedia(initial: { mic: boolean; cam: boolean; noise: bool
         track.stop();
         return null;
       }
+      let shown = track;
+      let made: Behind | null = null;
+      if (kind === "cam" && backdrop.current) {
+        // The camera's own picture is never sent in place of the chosen one: when that can't be made, it is off.
+        try {
+          made = await (await import("./background")).behind(track, backdrop.current);
+          shown = made.track;
+        } catch {
+          track.stop();
+          if (turn !== o.turn) return null;
+          backdrop.current = "";
+          localStorage.removeItem("riwaq.meet.background");
+          close(kind);
+          setM((x) => ({ ...x, cam: null, camOn: false, camProblem: "effect", backdrop: "" }));
+          return null;
+        }
+        if (turn !== o.turn) {
+          track.stop();
+          made.stop();
+          return null;
+        }
+      }
       o.track?.stop();
       o.track = track;
+      if (kind === "cam") { effect.current?.stop(); effect.current = made; }
       // The browser ended it (unplugged, its driver restarted, another app took it): opened again once; if it ends
       // again soon after, or can't be opened, it is shown as off, never as a frozen picture that others don't see.
       track.addEventListener("ended", () => {
@@ -90,9 +122,9 @@ export function useLocalMedia(initial: { mic: boolean; cam: boolean; noise: bool
         const now = o.turn;
         if (again) setTimeout(() => { if (o.turn === now) void open(kind, deviceId); }, 1000);
       });
-      setM((x) => (kind === "mic" ? { ...x, mic: track, micProblem: undefined } : { ...x, cam: track, camProblem: undefined }));
+      setM((x) => (kind === "mic" ? { ...x, mic: shown, micProblem: undefined } : { ...x, cam: shown, camProblem: undefined }));
       void list(); // labels are readable once permission is given
-      return track;
+      return shown;
     } catch (e) {
       if (turn !== o.turn) return null;
       // A remembered device that is gone: try the default one.
@@ -103,7 +135,7 @@ export function useLocalMedia(initial: { mic: boolean; cam: boolean; noise: bool
       const asking = --waiting.current > 0;
       setM((x) => ({ ...x, asking }));
     }
-  }, [close, list, initial.noise]);
+  }, [close, list, initial.noise, height]);
 
   // The first look: what was on at the start.
   useEffect(() => {
@@ -137,7 +169,16 @@ export function useLocalMedia(initial: { mic: boolean; cam: boolean; noise: bool
     return null;
   }, [open]);
 
-  return { media: m, toggle, choose };
+  const setBackdrop = useCallback(async (b: Backdrop) => {
+    backdrop.current = b;
+    localStorage.setItem("riwaq.meet.background", b);
+    setM((y) => ({ ...y, backdrop: b, camProblem: y.camProblem === "effect" ? undefined : y.camProblem }));
+    if (!ref.current.camOn) return;
+    if (b && effect.current) await effect.current.set(b).catch(() => {});
+    else await open("cam", ref.current.camId);
+  }, [open]);
+
+  return { media: m, toggle, choose, setBackdrop };
 }
 
 /** How loud the microphone is now, 0 to 1, read a few times a second. */

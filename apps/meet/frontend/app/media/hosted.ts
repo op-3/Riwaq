@@ -12,6 +12,7 @@
 // the host for every receiver, and only the host would see it.
 
 import { Leg, type LegSignal } from "./leg";
+import { DEFAULT_LIMITS, divide, type Limits, type Watch } from "./limits";
 import { Levels } from "./levels";
 import type { LegStats } from "./stats";
 import { kindOf, type Measured, type Source, type Transport, type TransportEvents } from "./transport";
@@ -25,6 +26,7 @@ export class Hosted implements Transport {
   /** Host only: what each member sends, to pass on. */
   private received = new Map<string, Map<Source, MediaStreamTrack>>();
   private levels: Levels;
+  private quality: Watch = "auto";
 
   constructor(
     private self: string,
@@ -33,6 +35,7 @@ export class Hosted implements Transport {
     private relayHosts: string[],
     private ev: TransportEvents,
     private streamKbps?: number,
+    private limits: Limits = DEFAULT_LIMITS,
   ) {
     this.levels = new Levels(ev.speaking);
   }
@@ -72,7 +75,8 @@ export class Hosted implements Transport {
       state: () => {},
       quiet: () => this.ev.quiet(),
       broken: () => this.ev.failed(this.isHost ? "member_unreachable" : "host_unreachable"),
-    }, this.relayHosts, this.streamKbps);
+    }, this.relayHosts, this.streamKbps, this.bounds());
+    if (!this.isHost) leg.wants(this.quality);
     this.legs.set(id, leg);
     for (const [source, track] of this.local) if (track) void leg.send(source, track, kindOf(source));
     if (this.isHost) {
@@ -106,6 +110,7 @@ export class Hosted implements Transport {
   async setLocal(source: Source, track: MediaStreamTrack | null) {
     this.local.set(source, track);
     await Promise.all([...this.legs.values()].map((l) => l.send(source, track, kindOf(source))));
+    if (source === "screen") for (const l of this.legs.values()) void l.limit(this.bounds());
   }
 
   signal(from: string, data: unknown) {
@@ -113,6 +118,18 @@ export class Hosted implements Transport {
   }
 
   want() {}
+
+  watch(w: Watch) {
+    this.quality = w;
+    // The host's page receives everyone's video to pass it on: asking for less would take it from the others too.
+    if (!this.isHost) for (const l of this.legs.values()) l.wants(w);
+  }
+
+  /** The host sends for everyone, within the budget the organization set for hosts (streamKbps), not for one person. */
+  private bounds() {
+    const d = this.isHost ? { camera: Infinity, screen: Infinity } : divide(this.limits.maxUploadKbps, !!this.local.get("screen"));
+    return { ...d, audioFirst: this.limits.audioFirst };
+  }
 
   async measure(): Promise<Measured> {
     const legs: Record<string, LegStats> = {};

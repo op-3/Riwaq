@@ -22,4 +22,9 @@ export default tseslint.config(
   },
   { files: ["infrastructure/keycloak/theme/**/*.js"], languageOptions: { globals: { ...globals.browser } } },
   { files: ["scripts/**/*.{js,mjs}", "**/*.config.{js,ts}", "tests/**/*.ts", "playwright.config.ts"], languageOptions: { globals: { ...globals.node } } },
+  // Browser tests: run by Node, with functions that run inside the page.
+  { files: ["tests/**/*.mjs"], languageOptions: { globals: { ...globals.node, ...globals.browser } } },
+  // Playwright's fixtures end with a function called use, which is not React's.
+  { files: ["tests/**/*.ts"], rules: { "react-hooks/rules-of-hooks": "off" } },
+  { files: ["apps/meet/frontend/public/speech-worklet.js"], languageOptions: { globals: { ...globals.audioWorklet } } },
 );

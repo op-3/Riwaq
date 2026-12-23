@@ -34,6 +34,10 @@ const empty = (): LegStats => ({
   sentWidth: 0, sentHeight: 0, sentFps: 0, recvWidth: 0, recvHeight: 0, recvFps: 0, freezes: 0, jitterMs: 0, candidate: "",
 });
 
+/** One entry of the browser's report: which fields it has depends on its type and on the browser. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Stat = Record<string, any>;
+
 export class Meter {
   private prev?: Counters;
   constructor(private relayHosts: string[] = []) {}
@@ -47,7 +51,7 @@ export class Meter {
     } catch {
       return out;
     }
-    const byId = new Map<string, any>();
+    const byId = new Map<string, Stat>();
     report.forEach((s) => byId.set(s.id, s));
     // The rate's time span is the reports' own: when read() is late, the time it resumed says nothing.
     const now: Counters = { at: 0, recvBytes: 0, sentBytes: 0, lost: 0, received: 0, freezes: 0 };
@@ -104,13 +108,13 @@ export class Meter {
     return out;
   }
 
-  private pair(pair: any, byId: Map<string, any>, out: LegStats) {
+  private pair(pair: Stat, byId: Map<string, Stat>, out: LegStats) {
     out.rttMs = (pair.currentRoundTripTime ?? 0) * 1000;
     out.availableSendKbps = (pair.availableOutgoingBitrate ?? 0) / 1000;
     const local = byId.get(pair.localCandidateId), remote = byId.get(pair.remoteCandidateId);
     out.candidate = local?.candidateType ?? "";
     // A relay over TCP or TLS can show as "prflx": the relay's own address tells it apart.
-    const relayAddr = (c: any) => c && this.relayHosts.includes(c.address ?? c.ip ?? "");
+    const relayAddr = (c?: Stat) => !!c && this.relayHosts.includes(c.address ?? c.ip ?? "");
     out.relayed = local?.candidateType === "relay" || remote?.candidateType === "relay" || relayAddr(remote);
   }
 }

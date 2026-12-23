@@ -123,3 +123,17 @@ func TestStatic(t *testing.T) {
 		t.Error("a build without a page was accepted")
 	}
 }
+
+// Only a build that brings a WebAssembly module may compile one, and text never becomes script.
+func TestStaticWithWebAssembly(t *testing.T) {
+	static, err := Static(fstest.MapFS{"index.html": {Data: []byte("<!DOCTYPE html>")}, "assets/model-1.wasm": {Data: []byte("\x00asm")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	static.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+	policy := w.Header().Get("Content-Security-Policy")
+	if !strings.Contains(policy, "script-src 'self' 'wasm-unsafe-eval';") || strings.Contains(policy, "'unsafe-") {
+		t.Error(policy)
+	}
+}

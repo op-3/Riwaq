@@ -38,6 +38,11 @@ func Static(files fs.FS, connect ...func() []string) (http.Handler, error) {
 			scripts += " 'sha256-" + base64.StdEncoding.EncodeToString(h[:]) + "'"
 		}
 	}
+	// A build that brings a WebAssembly module (Meet: the backgrounds) may compile it. This allows no script to be made
+	// from text, which stays forbidden everywhere.
+	if wasm, _ := fs.Glob(files, "assets/*.wasm"); len(wasm) > 0 {
+		scripts += " 'wasm-unsafe-eval'"
+	}
 	policy := "default-src 'self'; " + scripts + "; style-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	server := http.FileServerFS(files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

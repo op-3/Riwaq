@@ -19,6 +19,7 @@
 // notice only after about 5 s. A heartbeat on a small data channel, once a second, finds it after 2.5 s; media
 // can't serve, since someone with camera and microphone off sends none.
 
+import type { Watch } from "./limits";
 import { Meter, type LegStats } from "./stats";
 
 export interface LegEvents {
@@ -36,6 +37,7 @@ export interface LegSignal {
   labels?: Record<string, string>; // mid -> label
   ask?: true; // the polite side wants to offer
   go?: true; // the impolite side lets it
+  video?: Watch; // what the side that sends this wants to receive
   reset?: number; // the other side rebuilt its connection: generation
 }
 
@@ -46,7 +48,10 @@ interface Sending {
   track: MediaStreamTrack | null;
 }
 
-const audioParams = (): RTCRtpEncodingParameters => ({ priority: "high", networkPriority: "high", maxBitrate: 64_000 } as RTCRtpEncodingParameters);
+const audioParams = (first: boolean): RTCRtpEncodingParameters => ({ ...(first ? { priority: "high", networkPriority: "high" } : {}), maxBitrate: 64_000 } as RTCRtpEncodingParameters);
+
+/** The most this connection may send (kbit/s), and whether sound goes before video when there is too little for both. */
+export interface Bounds { camera: number; screen: number; audioFirst: boolean }
 
 /** How long a turn to offer is waited for, or kept for the other side. */
 const TURN = 3000;
@@ -88,6 +93,9 @@ export class Leg {
   private lastRestart = 0;
   private beat: ReturnType<typeof setInterval>;
   reconnects = 0;
+  /** What the other side wants to receive from here, and what this side wants from there. */
+  private theirs: Watch = "auto";
+  private mine: Watch = "auto";
 
   constructor(
     readonly peer: string,
@@ -99,6 +107,7 @@ export class Leg {
      * and to 360p. Measured without it: the host encoded (n-1)² streams at 540–720p, ran at 3–5 fps and used three
      * processor threads with four people. */
     private streamKbps?: number,
+    private bounds: Bounds = { camera: Infinity, screen: Infinity, audioFirst: true },
   ) {
     this.meter = new Meter(relayHosts);
     this.build();
@@ -212,11 +221,29 @@ export class Leg {
   }
 
   private addSender(label: string, track: MediaStreamTrack | null, kind: "audio" | "video") {
-    const t = this.pc.addTransceiver(track ?? kind, { direction: "sendonly", sendEncodings: [kind === "audio" ? audioParams() : {}] });
+    const t = this.pc.addTransceiver(this.sent(track, kind) ?? kind, { direction: "sendonly", sendEncodings: [kind === "audio" ? audioParams(this.bounds.audioFirst) : {}] });
     const s: Sending = { label, kind, transceiver: t, track };
     this.sending.set(label, s);
     if (track) void this.tune(s);
     return s;
+  }
+
+  /** A side that wants sound only gets no video, which is what spares its connection. */
+  private sent(track: MediaStreamTrack | null, kind: "audio" | "video") {
+    return kind === "video" && this.theirs === "off" ? null : track;
+  }
+
+  /** Changes how much may be sent, for instance when a screen is shared beside the camera. */
+  async limit(b: Bounds) {
+    this.bounds = b;
+    for (const s of this.sending.values()) await this.tune(s);
+  }
+
+  /** Asks the other side for less video, or none, from now on. */
+  wants(w: Watch) {
+    if (w === this.mine) return;
+    this.mine = w;
+    if (this.pc.connectionState === "connected") this.ev.signal({ video: w });
   }
 
   /** Sends a track under a label, replacing what was sent before; null stops sending without renegotiating. */
@@ -227,7 +254,7 @@ export class Leg {
       return;
     }
     s.track = track;
-    await s.transceiver.sender.replaceTrack(track);
+    await s.transceiver.sender.replaceTrack(this.sent(track, s.kind));
     if (track) await this.tune(s);
   }
 
@@ -253,7 +280,9 @@ export class Leg {
       const p = sender.getParameters();
       if (!p.encodings?.length) return;
       const h = track.getSettings().height ?? 720;
-      p.encodings[0]!.maxBitrate = videoHeadroom(h, screen);
+      const camera = !screen && this.theirs === "standard" && !s.label.includes("/") ? FORWARDED : h;
+      p.encodings[0]!.maxBitrate = Math.min(videoHeadroom(Math.min(h, camera), screen), (screen ? this.bounds.screen : this.bounds.camera) * 1000);
+      p.encodings[0]!.scaleResolutionDownBy = Math.max(1, h / camera);
       if (this.streamKbps && !screen) {
         p.encodings[0]!.maxBitrate = Math.min(p.encodings[0]!.maxBitrate, this.streamKbps * 1000);
         // What a host passes on ("<peer>/cam") arrived at this size already. Its track doesn't know its height before
@@ -279,6 +308,14 @@ export class Leg {
       if (sig.reset > this.generation) {
         this.generation = sig.reset;
         this.rebuild(false);
+      }
+      return;
+    }
+    if (sig.video) {
+      this.theirs = sig.video;
+      for (const s of this.sending.values()) if (s.kind === "video") {
+        await s.transceiver.sender.replaceTrack(this.sent(s.track, s.kind));
+        await this.tune(s);
       }
       return;
     }
@@ -352,6 +389,7 @@ export class Leg {
       clearTimeout(this.rebuildTimer);
       this.rebuildTimer = undefined;
       this.failures = 0;
+      if (this.mine !== "auto") this.ev.signal({ video: this.mine }); // also what was asked before the other side could hear it
       return;
     }
     if (s === "disconnected" || s === "failed") {

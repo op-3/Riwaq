@@ -7,7 +7,8 @@ material are kept beside it.
 
 ## The Riwaq name, logo and brand artwork
 
-The Riwaq name (رِواق), the logo, the app icons, the folder drawings and the artwork in `packages/assets/brand/`, and
+The Riwaq name (رِواق), the logo, the app icons, the folder drawings and the artwork in `packages/assets/brand/`, the
+backgrounds in `apps/meet/frontend/app/backgrounds/`, and
 the images in `.github/assets/`, belong to Nahj Tech. They are **not** licensed under the AGPL, and no licence to
 use them is granted by this repository. The AGPL licence of the code does not grant the right to use the Riwaq name
 or logo for a modified version. Ask Nahj Tech for permission.
@@ -85,6 +86,7 @@ MPL-2.0 and similar).
 | react-router, @react-router/node | MIT |
 | pdfjs-dist | Apache-2.0 |
 | livekit-client | Apache-2.0 |
+| @mediapipe/selfie_segmentation, with its model (Meet backgrounds; it runs in the browser) | Apache-2.0 |
 | @hpke/core | MIT |
 
 Used only to build and test: Vite, Tailwind CSS, TypeScript, Vitest, Testing Library, jsdom, ESLint and

@@ -12,6 +12,7 @@ import { Signal, type SignalState } from "./signal";
 import { Secrecy } from "./secrecy";
 import { relayHosts, type LegStats } from "./stats";
 import type { Source, Transport } from "./transport";
+import type { Limits, Watch } from "./limits";
 import type { Caps, MediaState, ModeView, PeerView, Report, ServerMessage } from "./types";
 
 export type Status = "connecting" | "waiting" | "joined" | "reconnecting" | "switching" | "ended" | "failed";
@@ -26,6 +27,8 @@ export interface EngineState {
   tracks: Record<string, Partial<Record<Source, MediaStreamTrack>>>;
   speaking: Record<string, number>;
   quality: { level: Level; cause: Cause };
+  /** What this person chose to receive. */
+  watch: Watch;
   /** The last measurement of this participant's own connections. */
   measured?: { legs: Record<string, LegStats>; at: number };
   /** How long the last change of mode took, from the server's message to the first media again (ms). */
@@ -44,6 +47,8 @@ export interface EngineOptions {
   statsEvery?: number;
   /** The connection check's address; its upload figure lets this device be considered as a host. */
   probeUrl?: string;
+  /** The organization's limits on what this page sends. */
+  limits?: Limits;
 }
 
 export function detectCaps(measured?: Record<string, LegStats>, probedUpKbps = 0): Caps {
@@ -73,7 +78,7 @@ if (typeof navigator !== "undefined" && "getBattery" in navigator) {
 }
 
 export class Engine {
-  state: EngineState = { status: "connecting", peers: [], tracks: {}, speaking: {}, quality: { level: "good", cause: "" } };
+  state: EngineState = { status: "connecting", peers: [], tracks: {}, speaking: {}, quality: { level: "good", cause: "" }, watch: "auto" };
   private signal: Signal;
   private transport?: Transport;
   private local = new Map<Source, MediaStreamTrack | null>();
@@ -170,6 +175,7 @@ export class Engine {
     this.local.set(source, track);
     await this.transport?.setLocal(source, track);
     this.signal.send({ t: "media", media: this.mediaState() });
+    if (this.state.self) this.set({ self: { ...this.state.self, media: this.mediaState() } });
   }
 
   private mediaState(): MediaState {
@@ -179,6 +185,12 @@ export class Engine {
 
   want(peer: string, source: Source, size: { width: number; height: number } | null) {
     this.transport?.want(peer, source, size);
+  }
+
+  /** Receive less video, or none; what the others receive does not change. */
+  watch(w: Watch) {
+    this.set({ watch: w });
+    this.transport?.watch(w);
   }
 
   /** In an encrypted meeting: false, and the visit is over, when the server's list of people can't be right. */
@@ -213,7 +225,10 @@ export class Engine {
         this.transport?.setPeers(this.peerIds());
         return;
       case "peer":
-        if (m.peer) {
+        if (m.peer && m.peer.id === this.state.self?.id) {
+          // About oneself: a hand up or down, or a new role. What one's own camera and microphone do is known here first.
+          this.set({ self: { ...m.peer, media: this.mediaState() } });
+        } else if (m.peer) {
           const peers = this.state.peers.map((p) => (p.id === m.peer!.id ? m.peer! : p));
           if (!this.secure(this.state.self!, peers)) return;
           this.set({ peers });
@@ -289,10 +304,11 @@ export class Engine {
     };
     const self = this.state.self.id;
     const hosts = relayHosts(this.ice);
-    if (v.mode === "direct") this.transport = new Mesh(self, this.ice, hosts, ev);
-    else if (v.mode === "host") this.transport = new Hosted(self, v.host!, this.ice, hosts, ev, v.streamKbps);
-    else this.transport = new Sfu({ url: v.url!, token: v.token!, sealed: !!this.secrecy }, ev);
+    if (v.mode === "direct") this.transport = new Mesh(self, this.ice, hosts, ev, this.o.limits);
+    else if (v.mode === "host") this.transport = new Hosted(self, v.host!, this.ice, hosts, ev, v.streamKbps, this.o.limits);
+    else this.transport = new Sfu({ url: v.url!, token: v.token!, sealed: !!this.secrecy, limits: this.o.limits }, ev);
     if (v.mode === "sfu") this.secrecy?.mediaKeys();
+    this.transport.watch(this.state.watch);
     for (const [s, t] of this.local) void this.transport.setLocal(s, t);
     this.transport.setPeers(this.peerIds());
   }
@@ -352,6 +368,11 @@ export class Engine {
       legs: Object.fromEntries(Object.entries(m.legs).map(([id, l]) => [id, { state: l.connected ? "connected" : "disconnected", rttMs: Math.round(l.rttMs), lossPct: +l.lossPct.toFixed(2), kbps: Math.round(l.recvKbps), relayed: l.relayed }])),
     };
     this.signal.send({ t: "stats", stats: report });
+    // Changed to another connection, and nobody sends anything that would show it: it is done once connected.
+    if (this.switchStarted && all.length > 0 && all.every((l) => l.connected)) {
+      this.switchStarted = 0;
+      this.set({ status: "joined" });
+    }
     this.set({ quality: { level: q.level, cause: q.cause }, measured: { legs: m.legs, at: Date.now() } });
     this.caps = detectCaps(m.legs, this.probedUp);
     const key = JSON.stringify(this.caps);

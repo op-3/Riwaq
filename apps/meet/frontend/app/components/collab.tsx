@@ -27,6 +27,9 @@ export function useCollab(names: (id: string) => string) {
   const [floating, setFloating] = useState<Floating[]>([]);
   const [unread, setUnread] = useState(0);
   const [newPoll, setNewPoll] = useState(false);
+  /** Whom a host shows large to everyone, and what the organization keeps from this person as a guest. */
+  const [spotlight, setSpotlight] = useState("");
+  const [guest, setGuest] = useState<{ noChat?: boolean; noShare?: boolean }>();
   const seq = useRef(0);
   const namesRef = useRef(names);
   namesRef.current = names;
@@ -34,10 +37,11 @@ export function useCollab(names: (id: string) => string) {
   const handle = useCallback((m: ServerMessage): boolean => {
     switch (m.t) {
       case "welcome": {
-        const st = m.x as { rules: Rules; chat: ChatLine[]; polls: Poll[] } | undefined;
-        if (st) { setRules(st.rules); setChat(st.chat); setPolls(st.polls); }
+        const st = m.x as { rules: Rules; chat: ChatLine[]; polls: Poll[]; spotlight?: string; guest?: { noChat?: boolean; noShare?: boolean } } | undefined;
+        if (st) { setSpotlight(st.spotlight ?? ""); setGuest(st.guest); setRules(st.rules); setChat(st.chat); setPolls(st.polls); }
         return false;
       }
+      case "spotlight": setSpotlight(m.id ?? ""); return true;
       case "rules": setRules(m.x as Rules); return true;
       case "chat":
         setChat((c) => [...c.slice(-199), m.x as ChatLine]);
@@ -61,7 +65,7 @@ export function useCollab(names: (id: string) => string) {
     return false;
   }, []);
 
-  return { rules, chat, polls, floating, unread, clearUnread: () => setUnread(0), newPoll, seenPoll: () => setNewPoll(false), handle };
+  return { spotlight, guest, rules, chat, polls, floating, unread, clearUnread: () => setUnread(0), newPoll, seenPoll: () => setNewPoll(false), handle };
 }
 
 /** Reactions rising at the bottom of the stage, each with who sent it. */
@@ -89,12 +93,12 @@ export function ReactionBar({ onPick }: { onPick: (what: string) => void }) {
   );
 }
 
-export function ChatPanel({ chat, secret, rules, runs, selfId, send }: { chat: ChatLine[]; secret: boolean; rules: Rules; runs: boolean; selfId?: string; send: (m: object) => void }) {
+export function ChatPanel({ chat, secret, rules, runs, guestsOff, selfId, send }: { guestsOff?: boolean; chat: ChatLine[]; secret: boolean; rules: Rules; runs: boolean; selfId?: string; send: (m: object) => void }) {
   const { t, lang } = useI18n();
   const [text, setText] = useState("");
-  const end = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLLIElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [chat.length]);
-  const may = runs || rules.chat === "everyone";
+  const may = !guestsOff && (runs || rules.chat === "everyone");
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const v = text.trim();
@@ -116,10 +120,10 @@ export function ChatPanel({ chat, secret, rules, runs, selfId, send }: { chat: C
             </li>
           );
         })}
-        <div ref={end} />
+        <li ref={end} aria-hidden className="h-0" />
       </ol>
       <form onSubmit={submit} className="mt-12 flex items-center gap-8 rounded-pill ps-16 pe-4 ring-1 ring-line-2">
-        <TextInput aria-label={t("collab.messageEveryone")} placeholder={may ? t("collab.messageEveryone") : t(rules.chat === "off" ? "collab.chatOff" : "collab.chatHosts")}
+        <TextInput aria-label={t("collab.messageEveryone")} placeholder={may ? t("collab.messageEveryone") : t(guestsOff ? "collab.chatGuests" : rules.chat === "off" ? "collab.chatOff" : "collab.chatHosts")}
           value={text} disabled={!may} maxLength={2000} onChange={(e) => setText(e.target.value)} dir="auto" className="px-0! ring-0! focus:ring-0!" />
         <IconButton type="submit" icon="send" label={t("collab.send")} disabled={!may || !text.trim()} />
       </form>

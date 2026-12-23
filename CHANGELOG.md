@@ -16,6 +16,13 @@ All notable changes to Riwaq are recorded here. The format follows
 - Media that chooses its own way: directly between two people, through a participant's device or through the media
   server, with a relay for networks that block direct connections. More media servers can be added, with groups,
   limits, draining and maintenance, and meetings move when a server stops.
+- Layouts for a meeting: automatic, grid and speaker, with pages for large ones; pinning somebody for oneself, a
+  spotlight for everyone, full screen, and a video kept on top of other windows. A layout of its own for phones.
+- Backgrounds: blur or one of four drawings, made on the person's own device.
+- Connection details with what is really measured, and receiving smaller videos or sound only without changing what
+  the others get.
+- The organization's limits on camera, shared screen and upload hold on each device, and who may send what is
+  enforced by the media server too: somebody removed from a meeting is cut off there at once.
 - End-to-end encryption for a meeting, with a code people can compare.
 - Recording into the organizer's Riwaq Drive, under the organization's rules.
 - Live captions in Arabic and English on the organization's own server, with models an administrator chooses.

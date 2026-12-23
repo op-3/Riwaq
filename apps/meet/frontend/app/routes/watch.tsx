@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Icon } from "@riwaq/ui";
 import { useI18n } from "@riwaq/i18n";
-import { Stage, TopBar } from "../components/room";
+import { TopBar } from "../components/room";
+import { Stage } from "../components/stage";
 import { WatchedPill, type Watched } from "../components/watching";
 import { liveURL, watchAgain } from "../lib/api";
 import { Engine, type EngineState } from "../media/engine";

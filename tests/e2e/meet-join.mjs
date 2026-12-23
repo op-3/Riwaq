@@ -71,7 +71,7 @@ for (let round = 0; round < 6; round++) {
     }
     if (round === 0) {
       // The browser ends the camera (unplugged, say): it is opened again, and the other sees it.
-      await pages[0].evaluate(() => { const v = [...document.querySelectorAll("video")].at(-1); globalThis.old = v.srcObject.getTracks()[0]; old.stop(); old.dispatchEvent(new Event("ended")); });
+      await pages[0].evaluate(() => { const v = [...document.querySelectorAll("video")].at(-1); globalThis.old = v.srcObject.getTracks()[0]; globalThis.old.stop(); globalThis.old.dispatchEvent(new Event("ended")); });
       await pages[0].waitForFunction(() => { const t = [...document.querySelectorAll("video")].at(-1)?.srcObject?.getTracks()[0]; return t && t !== globalThis.old && t.readyState === "live"; }, null, { timeout: 8000 });
       const at = await pages[1].evaluate(() => { const v = document.querySelector("video"); return v.getVideoPlaybackQuality().totalVideoFrames; });
       await pages[1].waitForFunction((n) => document.querySelector("video")?.getVideoPlaybackQuality().totalVideoFrames > n + 10, at, { timeout: 8000 });

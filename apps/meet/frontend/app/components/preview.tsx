@@ -38,7 +38,7 @@ export function RoundToggle({ on, icon, offIcon, label, onClick, danger }: { on:
 }
 
 /** The pre-join tile: one's own camera, name, microphone level, and the device controls. */
-export function Preview({ label, media, mirror = true, onToggle, onDevices, compact }: { label: string; media: LocalMedia; mirror?: boolean; onToggle: (k: "mic" | "cam") => void; onDevices: () => void; compact?: boolean }) {
+export function Preview({ label, media, mirror = true, onToggle, onDevices, onBackground, compact }: { onBackground?: () => void; label: string; media: LocalMedia; mirror?: boolean; onToggle: (k: "mic" | "cam") => void; onDevices: () => void; compact?: boolean }) {
   const { t } = useI18n();
   return (
     <div className={cx("relative overflow-hidden rounded-xl bg-lav", compact ? "aspect-video w-full max-w-360" : "aspect-video w-full")}>
@@ -53,6 +53,8 @@ export function Preview({ label, media, mirror = true, onToggle, onDevices, comp
       <div className="absolute inset-x-0 bottom-14 flex justify-center gap-10">
         <RoundToggle on={media.micOn} icon="mic" offIcon="mic-off" danger label={media.micOn ? t("devices.micOff") : t("devices.micOn")} onClick={() => onToggle("mic")} />
         <RoundToggle on={media.camOn} icon="video" offIcon="video-off" danger label={media.camOn ? t("devices.turnCamOff") : t("devices.turnCamOn")} onClick={() => onToggle("cam")} />
+        {onBackground && <button type="button" aria-label={t("background.title")} title={t("background.title")} aria-pressed={!!media.backdrop} onClick={onBackground}
+          className={cx("flex size-48 items-center justify-center rounded-pill", media.backdrop ? "bg-lav text-ink" : "bg-ink/75 text-on-dark hover:bg-ink")}><Icon name="image" size={20} /></button>}
         <button type="button" aria-label={t("devices.settings")} title={t("devices.settings")} onClick={onDevices}
           className="flex size-48 items-center justify-center rounded-pill bg-ink/75 text-on-dark hover:bg-ink"><Icon name="settings" size={20} /></button>
       </div>

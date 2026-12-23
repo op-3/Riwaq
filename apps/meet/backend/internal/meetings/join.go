@@ -62,6 +62,20 @@ type Door struct {
 	Recording *DoorRecording `json:"recording,omitempty"`
 	// Captions: live captions can be turned on in this meeting now (the room decides again when someone asks).
 	Captions bool `json:"captions"`
+	// Media: the organization's limits on what each page sends, which the page keeps to.
+	Media *DoorMedia `json:"media,omitempty"`
+}
+
+// DoorMedia is the part of the media policy that is carried out on each person's own device.
+type DoorMedia struct {
+	CameraHeight  int  `json:"cameraHeight"`
+	ScreenHeight  int  `json:"screenHeight"`
+	ScreenFPS     int  `json:"screenFps"`
+	Simulcast     bool `json:"simulcast"`
+	AudioFirst    bool `json:"audioFirst"`
+	MaxUploadKbps int  `json:"maxUploadKbps"`
+	Noise         bool `json:"noise"`
+	Backgrounds   bool `json:"backgrounds"`
 }
 
 // DoorRecording is what the room's pages need to offer recording: who may start it, and what the organization's
@@ -141,7 +155,7 @@ func (s *Service) byCode(ctx context.Context, q *db.Queries, code string) (db.Me
 
 // Door says what happens if the visitor joins the meeting with this code now.
 func (s *Service) Door(ctx context.Context, code string, v Visitor) (Door, error) {
-	pol, _, err := s.Rules(ctx)
+	pol, media, err := s.Rules(ctx)
 	if err != nil {
 		return Door{}, err
 	}
@@ -179,6 +193,8 @@ func (s *Service) Door(ctx context.Context, code string, v Visitor) (Door, error
 	if p, ok := s.Directory.Person(m.OrganizerID.String()); ok {
 		d.OrganizerName = p.Name()
 	}
+	d.Media = &DoorMedia{CameraHeight: media.CameraHeight, ScreenHeight: media.ScreenHeight, ScreenFPS: media.ScreenFPS, Simulcast: media.Simulcast,
+		AudioFirst: media.AudioFirst, MaxUploadKbps: media.MaxUploadKbps, Noise: media.NoiseReduction, Backgrounds: media.BackgroundsBlur}
 	if a.state != "" {
 		return d, nil
 	}
@@ -581,6 +597,7 @@ func (rs *Rooms) room(m db.Meeting, pol policy.Policy, media policy.Media) *live
 	mp, hp := media.Live(settingsOf(m.Settings).Mode)
 	set := settingsOf(m.Settings)
 	cfg := live.Config{ID: uuid.NewString(), Meeting: m.ID.String(), Organizer: m.OrganizerID.String(), Chosen: mp.Default, E2EE: m.E2ee, Policy: mp, Host: hp,
+		GuestsNoChat: !pol.GuestChat, GuestsNoShare: !pol.GuestShare,
 		Rules: live.Rules{Share: set.Share, Chat: set.Chat, Reactions: set.Reactions, Unmute: true},
 		Media: rs.Media, Relay: rs.Relay, Grace: 30 * time.Second, MaxPeople: pol.MaxPeople,
 		MaxDuration: time.Duration(pol.MaxMinutes) * time.Minute, StartWithoutHost: pol.StartWithoutHost, Events: lr, Log: rs.Log}

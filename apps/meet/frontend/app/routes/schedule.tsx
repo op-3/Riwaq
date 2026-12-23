@@ -96,7 +96,10 @@ export default function Schedule() {
   const start = fromWallClock(date, time, zone);
   const end = new Date(start.getTime() + minutes * 60000);
   const lengths = LENGTHS.filter((l) => !rules.maxMinutes || l <= rules.maxMinutes);
-  if (!lengths.includes(minutes)) lengths.push(minutes), lengths.sort((a, b) => a - b);
+  if (!lengths.includes(minutes)) {
+    lengths.push(minutes);
+    lengths.sort((a, b) => a - b);
+  }
   const guests = people.filter((p) => p.guest).length;
   const guestsAllowed = rules.guests && access !== "organization";
 

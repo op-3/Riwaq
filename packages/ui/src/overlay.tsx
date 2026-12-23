@@ -22,11 +22,13 @@ function Modal({ title, description, onClose, onSubmit, children, footer, classN
     dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     return () => { dialog.close(); opener?.focus?.(); };
   }, [opener]);
+  // A form only when it has something to send: panels opened in a dialog bring forms of their own.
+  const Body = onSubmit ? "form" : "div";
   const submit = (e: FormEvent) => { e.preventDefault(); onSubmit?.(); };
   return (
     <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} className={cx("bg-surface shadow-dialog", className)}>
-      <form noValidate onSubmit={submit} className="flex h-full max-h-[inherit] flex-col">
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} className={cx("bg-surface text-text shadow-dialog", className)}>
+      <Body {...(onSubmit ? { noValidate: true, onSubmit: submit } : {})} className="flex h-full max-h-[inherit] flex-col">
         <div className="px-24 pt-24">
           {lead}
           <div className="flex items-start justify-between gap-12">
@@ -37,7 +39,7 @@ function Modal({ title, description, onClose, onSubmit, children, footer, classN
         </div>
         {children && <div className="mt-16 flex min-h-0 flex-1 flex-col gap-16 overflow-y-auto px-24 py-2">{children}</div>}
         {footer && <div className="mt-auto flex flex-wrap items-center justify-end gap-8 px-24 pt-18 pb-24">{footer}</div>}
-      </form>
+      </Body>
     </dialog>
   );
 }
@@ -88,7 +90,7 @@ export function Menu({ label, trigger, items, className, triggerClassName }: { l
           if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) { e.preventDefault(); move(e.key); }
           if (e.key === "Tab") menu.current!.hidePopover();
         }}
-        className={cx("fixed min-w-220 rounded-lg bg-surface p-6 shadow-popover", className)}>
+        className={cx("fixed min-w-220 rounded-lg bg-surface p-6 text-text shadow-popover", className)}>
         {items.map((item, i) => item === "separator"
           ? <div key={i} role="separator" className="mx-8 my-6 h-1 bg-line" />
           : (

@@ -135,13 +135,14 @@ func (d *Drive) Cancel(ctx context.Context, owner, id uuid.UUID) error {
 }
 
 // Access lets these people view the item, or everyone in the organization with its link (whose token it returns).
-func (d *Drive) Access(ctx context.Context, owner, item uuid.UUID, viewers []uuid.UUID, organization bool) (string, error) {
+// Unless outside, Drive never lets it be shared by link with people outside.
+func (d *Drive) Access(ctx context.Context, owner, item uuid.UUID, viewers []uuid.UUID, organization, outside bool) (string, error) {
 	var out struct {
 		Link *struct {
 			Token string `json:"token"`
 		} `json:"link"`
 	}
-	err := d.send(ctx, "POST", "/items/"+item.String()+"/access", owner, map[string]any{"viewers": viewers, "organization": organization}, &out)
+	err := d.send(ctx, "POST", "/items/"+item.String()+"/access", owner, map[string]any{"viewers": viewers, "organization": organization, "outside": outside}, &out)
 	if out.Link != nil {
 		return out.Link.Token, err
 	}

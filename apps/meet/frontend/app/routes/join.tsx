@@ -10,6 +10,7 @@ import { ApiError } from "@riwaq/api-client";
 import { useI18n } from "@riwaq/i18n";
 import { Avatar, Button, ButtonLink, Field, Icon, IconTile, Spinner, StateMessage, TextInput, cx, useToast } from "@riwaq/ui";
 import { DeviceDialog, Preview } from "../components/preview";
+import { BackgroundDialog, canReplace } from "../components/background";
 import { failure } from "../components/problem";
 import { api, cleanCode, door, signIn, type Door, type Preferences } from "../lib/api";
 import { useLocalMedia } from "../lib/devices";
@@ -133,9 +134,12 @@ function When({ door: d }: { door: Door }) {
 function Lobby({ door: d, prefs }: { door: Door; prefs: Preferences | null }) {
   const { t } = useI18n();
   const { revalidate } = useRevalidator();
-  const { media, toggle, choose } = useLocalMedia({ mic: !d.settings.mutedOnJoin && !prefs?.micOff, cam: !prefs?.cameraOff, noise: prefs?.noiseFilter ?? true });
+  const backdrops = !!d.media?.backgrounds && canReplace();
+  const { media, toggle, choose, setBackdrop } = useLocalMedia({ mic: !d.settings.mutedOnJoin && !prefs?.micOff, cam: !prefs?.cameraOff,
+    noise: (d.media?.noise ?? true) && (prefs?.noiseFilter ?? true), height: d.media?.cameraHeight, backdrops, blur: prefs?.blur });
   const mirror = prefs?.mirror ?? true;
   const [devicesOpen, setDevicesOpen] = useState(false);
+  const [behindOpen, setBehindOpen] = useState(false);
   const [name, setName] = useState("");
   const [nameBad, setNameBad] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -151,7 +155,7 @@ function Lobby({ door: d, prefs }: { door: Door; prefs: Preferences | null }) {
   if (inside)
     return (
       <Suspense fallback={<div className="flex min-h-dvh items-center justify-center bg-ink text-on-dark"><Spinner size={28} /></div>}>
-        <Room door={d} media={media} mirror={mirror} toggle={toggle} choose={choose} onLeave={(why) => { setInside(false); setLeft(why); }} />
+        <Room door={d} media={media} mirror={mirror} toggle={toggle} choose={choose} setBackdrop={setBackdrop} prefs={prefs} onLeave={(why) => { setInside(false); setLeft(why); }} />
       </Suspense>
     );
 
@@ -176,7 +180,7 @@ function Lobby({ door: d, prefs }: { door: Door; prefs: Preferences | null }) {
   return (
     <Page door={d}>
       <div className="grid w-full max-w-[1160px] items-center gap-32 lg:grid-cols-[720px_1fr]">
-        <Preview label={guest ? (name.trim() || t("join.guest")) : (d.name ?? "")} media={media} mirror={mirror} onToggle={(k) => void toggle(k)} onDevices={() => setDevicesOpen(true)} />
+        <Preview label={guest ? (name.trim() || t("join.guest")) : (d.name ?? "")} media={media} mirror={mirror} onToggle={(k) => void toggle(k)} onDevices={() => setDevicesOpen(true)} onBackground={backdrops ? () => setBehindOpen(true) : undefined} />
         <form onSubmit={(e) => void go(e)} className="flex max-w-420 flex-col gap-14">
           <h1 className="text-page"><bdi>{d.title}</bdi></h1>
           <p className="text-small text-muted"><When door={d} /></p>
@@ -206,6 +210,7 @@ function Lobby({ door: d, prefs }: { door: Door; prefs: Preferences | null }) {
         </form>
       </div>
       {devicesOpen && <DeviceDialog media={media} choose={choose} onClose={() => setDevicesOpen(false)} />}
+      {behindOpen && <BackgroundDialog media={media} mirror={mirror} onPick={setBackdrop} onClose={() => setBehindOpen(false)} />}
     </Page>
   );
 }

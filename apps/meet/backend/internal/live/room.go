@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -76,6 +77,11 @@ type Media interface {
 	// Suspect asks for the room's server to be checked now, because its people lost it. The placement decides;
 	// a server that does not answer is taken out of use and its meetings moved (Moved).
 	Suspect(room string)
+	// Permit changes what someone already on the room's server may send. Evict takes them off it, for as long as the
+	// token they were given could let them back in. Neither blocks. A page is told the same things, but only an honest
+	// page follows; the server is what holds.
+	Permit(room, identity string, publish []string)
+	Evict(room, identity string)
 }
 
 // Grant is what a participant may do on the media server.
@@ -125,13 +131,15 @@ type Config struct {
 	// Gone tells the meeting's room that someone in a breakout room left the meeting or was removed from it.
 	Gone func(who Identity, reason string)
 	// Rules are what everyone may do when the meeting starts (the meeting's settings).
-	Rules            Rules
-	MaxPeople        int
-	MaxDuration      time.Duration
-	StartWithoutHost bool
-	Events           Events
-	Now              func() time.Time
-	Log              *slog.Logger
+	Rules Rules
+	// What the organization keeps from guests, whatever the meeting's rules let everyone do.
+	GuestsNoChat, GuestsNoShare bool
+	MaxPeople                   int
+	MaxDuration                 time.Duration
+	StartWithoutHost            bool
+	Events                      Events
+	Now                         func() time.Time
+	Log                         *slog.Logger
 }
 
 type Peer struct {
@@ -149,7 +157,9 @@ type Peer struct {
 	hand   int64
 	// mayUnmute: a host asked this person to turn their microphone on while the rules keep microphones off.
 	mayUnmute bool
-	reacted   time.Time
+	// granted is what the media server lets them send now (publishes); "" until they are given a token.
+	granted string
+	reacted time.Time
 	// back: this connection is someone returning from a breakout room, was.
 	back   bool
 	was    int
@@ -209,9 +219,11 @@ type Room struct {
 	order  []string // join order
 	mode   ModeView
 	needs  Needs
-	node   *Node
-	told   string // the media server the last epoch named
-	broken bool
+	// spotlight is whom a host shows large to everyone.
+	spotlight string
+	node      *Node
+	told      string // the media server the last epoch named
+	broken    bool
 	// hostSince is when the current host device was given the meeting: its first reports, while everyone's
 	// connections to it are being made, don't count against it.
 	hostSince time.Time
@@ -536,6 +548,13 @@ func (r *Room) remove(p *Peer, reason string) {
 		delete(o.broken, p.ID)
 	}
 	r.captionsGone(p.ID)
+	if r.spotlight == p.ID {
+		r.spotlight = ""
+		r.broadcast("", out{T: "spotlight"})
+	}
+	if p.granted != "" && r.mode.Mode == Server {
+		r.cfg.Media.Evict(r.cfg.ID, p.ID)
+	}
 	select {
 	case p.kick <- reason:
 	default:
@@ -659,7 +678,7 @@ func (r *Room) reconsider(why string) bool {
 func (r *Room) modeFor(p *Peer) ModeView {
 	v := r.mode
 	if v.Mode == Server && r.node != nil {
-		g := Grant{Identity: p.ID, Name: p.Who.Name, Publish: []string{"camera", "microphone", "screen_share", "screen_share_audio"}}
+		g := Grant{Identity: p.ID, Name: p.Who.Name, Publish: r.publishes(p)}
 		if p.Who.Role == RoleWatcher {
 			g.Publish, g.Hidden = nil, true // the media server lets them receive only; people learn of them from Meet
 		}
@@ -668,7 +687,7 @@ func (r *Room) modeFor(p *Peer) ModeView {
 			r.cfg.Log.Error("media server token", "error", err)
 			return ModeView{Epoch: v.Epoch, Reason: "server_unavailable"}
 		}
-		v.URL, v.Token = r.node.URL, t
+		v.URL, v.Token, p.granted = r.node.URL, t, "receive "+strings.Join(g.Publish, " ")
 	}
 	return v
 }

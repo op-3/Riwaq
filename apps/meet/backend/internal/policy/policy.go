@@ -16,12 +16,11 @@ type Policy struct {
 	StartWithoutHost bool     `json:"startWithoutHost"`
 	RepeatMonths     int      `json:"repeatMonths"` // how long a series may run; 0: no limit
 	// Guests and the waiting room.
-	Guests          bool   `json:"guests"`
-	GuestsWait      bool   `json:"guestsWait"`
-	OrgWaitingRoom  string `json:"orgWaitingRoom"` // organizer, always, never
-	GuestChat       bool   `json:"guestChat"`
-	GuestShare      bool   `json:"guestShare"`
-	GuestRecordings bool   `json:"guestRecordings"`
+	Guests         bool   `json:"guests"`
+	GuestsWait     bool   `json:"guestsWait"`
+	OrgWaitingRoom string `json:"orgWaitingRoom"` // organizer, always, never
+	GuestChat      bool   `json:"guestChat"`
+	GuestShare     bool   `json:"guestShare"`
 	// Recording.
 	Recording       bool     `json:"recording"`
 	Recorders       string   `json:"recorders"` // hosts, hosts_and_groups, groups
