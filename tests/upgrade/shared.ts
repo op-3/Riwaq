@@ -77,7 +77,7 @@ export const saved = () => (existsSync(env("RIWAQ_BEFORE")) ? (JSON.parse(readFi
 
 /** What was lost or changed. Not counted: what changes by itself, or grows with a version: times of a last look, and fields the older version did not have. */
 export function compare(before: unknown, after: unknown, at = ""): string[] {
-  if (/(lastSeen|lastActive|lastSignIn|lastUsed|checked|lastSync|syncedAt|lastRun|updatedAt|nextSync|waiting|sessions?)(At)?$/i.test(at)) return [];
+  if (/(lastSeen|lastActive|lastSignIn|lastUsed|checked|tried|lastSync|syncedAt|lastRun|updatedAt|nextSync|waiting|sessions?)(At)?$/i.test(at)) return [];
   if (Array.isArray(before)) {
     if (!Array.isArray(after) || after.length < before.length) return [`${at}: ${before.length} → ${Array.isArray(after) ? after.length : after}`];
     const key = (x: unknown) => (x && typeof x === "object" && "id" in x ? (x as { id: unknown }).id : undefined);
