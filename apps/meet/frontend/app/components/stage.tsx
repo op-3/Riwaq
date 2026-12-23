@@ -85,7 +85,7 @@ export function Stage({ s, media, mirror, screen, speakerId, watching, layout = 
     // A picture is shown only while its owner's camera is on: what is left of a stopped one would stand still.
     ...s.peers.map((p) => ({ id: p.id, name: p.name, peer: p, cam: seeing && p.media.cam ? s.tracks[p.id]?.cam : null, speaking: (s.speaking[p.id] ?? 0) > 0.1, muted: !p.media.mic })),
     ...(watching ? [] : [{ id: me, name: t("room.you"), initials: s.self?.name, self: true, cam: media.camOn ? media.cam : null, speaking: false, muted: !media.micOn }]),
-  ], [watching, seeing, me, s.peers, s.tracks, s.speaking, media.cam, media.camOn, media.micOn, t]);
+  ], [watching, seeing, me, s.self?.name, s.peers, s.tracks, s.speaking, media.cam, media.camOn, media.micOn, t]);
 
   const shared = seeing ? s.peers.find((p) => p.media.screen && s.tracks[p.id]?.screen) : undefined;
   const presenting = shared ? { id: shared.id, name: shared.name, track: s.tracks[shared.id]!.screen! } : screen ? { id: me, name: t("room.you"), track: screen } : null;
