@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 
 const [url, code, ...users] = process.argv.slice(2);
-const args = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"];
+const args = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--enable-features=RunVideoCaptureServiceInBrowserProcess"];
 
 for (let round = 0; round < 6; round++) {
   const errors = [], signals = [];

@@ -17,7 +17,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const refused = [], errors = [];
 async function open(user, locale, args) {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", ...args] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--enable-features=RunVideoCaptureServiceInBrowserProcess", ...args] });
   const context = await browser.newContext({ locale, viewport: { width: 1280, height: 800 }, extraHTTPHeaders: { "X-Test-User": user } });
   const page = await context.newPage();
   // The camera is a drawn picture: Chromium's own fake camera drops out for a moment after a cold start, on any page.

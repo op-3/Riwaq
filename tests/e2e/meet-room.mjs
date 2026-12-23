@@ -8,7 +8,7 @@ import { chromium } from "playwright-core";
 const [url, code, ...users] = process.argv.slice(2);
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const args = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--allow-loopback-in-peer-connection", "--disable-features=WebRtcHideLocalIpsWithMdns"];
+const args = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--enable-features=RunVideoCaptureServiceInBrowserProcess", "--allow-loopback-in-peer-connection", "--disable-features=WebRtcHideLocalIpsWithMdns"];
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args });
 const errors = [];
 const HUES = [260, 330, 210, 30, 150, 90, 0];

@@ -12,7 +12,7 @@ const browser = which === "firefox"
   ? await firefox.launch({ firefoxUserPrefs: { "media.navigator.streams.fake": true, "media.navigator.permission.disabled": true,
       "media.devices.insecure.enabled": true, "media.getusermedia.insecure.enabled": true } })
   // The full Chromium build (its new headless mode): the separate headless shell ignores the secure-origin flag.
-  : await chromium.launch({ channel: "chromium", args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required",
+  : await chromium.launch({ channel: "chromium", args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--enable-features=RunVideoCaptureServiceInBrowserProcess", "--autoplay-policy=no-user-gesture-required",
       `--unsafely-treat-insecure-origin-as-secure=${origin}`, ...(video ? [`--use-file-for-fake-video-capture=${video}`] : [])] });
 const page = await browser.newPage();
 writeFileSync(out, "");

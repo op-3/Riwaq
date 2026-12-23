@@ -18,7 +18,7 @@ const listenerToken = (room) => {
 };
 const library = fileURLToPath(new URL("../../node_modules/livekit-client/dist/livekit-client.umd.js", import.meta.url));
 const errors = [], wire = [], said = [];
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--enable-features=RunVideoCaptureServiceInBrowserProcess",
   "--allow-loopback-in-peer-connection"] /* the test media server is on this machine */ });
 
 async function person(user) {
