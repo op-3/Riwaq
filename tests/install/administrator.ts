@@ -30,7 +30,9 @@ export async function setUpTwoStep(page: Page) {
 /** Signs in to Admin again, as it asks before a sensitive change when the last sign-in is not recent, and keeps the session. */
 export async function signInAgain(page: Page, site: string) {
   const key = readFileSync(`${process.env.RIWAQ_SESSION}.key`, "utf8");
-  await page.goto("about:blank"); // Admin may be on its way to the sign-in page by itself
+  // Admin may be signing in by itself. The sign-in service keeps both in one session, which the first to finish ends.
+  await page.waitForLoadState("networkidle");
+  await page.goto("about:blank");
   await page.goto(`${site}/admin/auth/login?next=/&fresh=1`);
   await page.locator("#password").waitFor();
   const username = page.locator("#username"); // not asked for while the sign-in service still knows who it is

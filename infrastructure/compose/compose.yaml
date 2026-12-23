@@ -61,6 +61,8 @@ services:
     environment:
       # A build option, repeated here: Keycloak rebuilds at start for any build option it is not given.
       KC_DB: postgres
+      # One server, so no cluster: after a power cut Keycloak would look for its former self and call itself split.
+      KC_CACHE: local
       KC_DB_URL: jdbc:postgresql://postgres:5432/riwaq_keycloak
       KC_DB_USERNAME: riwaq_keycloak
       KC_DB_PASSWORD: "${KEYCLOAK_DB_PASSWORD}"

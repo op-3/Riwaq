@@ -15,7 +15,8 @@ All notable changes to Riwaq are recorded here. The format follows
   sharing, chat, reactions, hands, polls and breakout rooms; host and co-host controls enforced on the server.
 - Media that chooses its own way: directly between two people, through a participant's device or through the media
   server, with a relay for networks that block direct connections. More media servers can be added, with groups,
-  limits, draining and maintenance, and meetings move when a server stops.
+  limits, draining and maintenance, and meetings move when a server stops, and go on by
+  themselves when none was left and one is back.
 - Layouts for a meeting: automatic, grid and speaker, with pages for large ones; pinning somebody for oneself, a
   spotlight for everyone, full screen, and a video kept on top of other windows. A layout of its own for phones.
 - Backgrounds: blur or one of four drawings, made on the person's own device.
@@ -34,6 +35,8 @@ All notable changes to Riwaq are recorded here. The format follows
 
 ### Fixed
 
+- After a power cut the sign-in service started about 20 seconds late and took itself for part of a broken cluster. It
+  now runs as the single server it is.
 - Restoring a backup made before an app was installed takes that app away again. Before, its services kept running
   without their settings.
 - An app that does not start is reported with the name of the service that failed.

@@ -284,5 +284,7 @@ for i in $(seq 1 60); do
 done
 [ "$back" = "$before" ] || { echo "after a restart of the server these did not come back:"; comm -23 <(echo "$before") <(echo "$back"); exit 1; }
 echo "everything is back $((i * 5)) s after the restart"
+# The sign-in service is alone and knows it: it looks for no cluster, and so finds none that is broken.
+if docker exec "$name" docker logs riwaq-keycloak-1 2>&1 | grep -iE "jgroups|split-brain"; then echo "the sign-in service runs as part of a cluster"; exit 1; fi
 check_site riwaq.localhost new.localhost || { echo "Riwaq does not answer after a restart of the server"; exit 1; }
 echo "install test passed"

@@ -50,6 +50,8 @@ services:
       - "../keycloak/password-blacklists/common.txt:/opt/keycloak/data/password-blacklists/riwaq-common.txt:ro"
     environment:
       KC_DB: postgres
+      # One server, so no cluster: after a power cut Keycloak would look for its former self and call itself split.
+      KC_CACHE: local
       KC_DB_URL: jdbc:postgresql://postgres:5432/riwaq_keycloak
       KC_DB_USERNAME: riwaq_keycloak
       KC_DB_PASSWORD: "${KEYCLOAK_DB_PASSWORD}"
