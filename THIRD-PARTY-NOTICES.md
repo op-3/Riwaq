@@ -38,7 +38,7 @@ licence; their source is available from the projects named.
 | ClamAV 1.5 (optional) | Malware scanning | GPL-2.0 |
 | LibreOffice (writer, calc and impress parts) | Converting office documents for previews | MPL-2.0 |
 | LiveKit Server 1.14.1 (optional) | Meet's media server | Apache-2.0 |
-| LiveKit Egress 1.15.0 (optional) | Recording meetings; its image contains Google Chrome and GStreamer | Apache-2.0; Chrome and GStreamer under their own terms |
+| LiveKit Egress 1.16.0 (optional) | Recording meetings; its image contains Google Chrome and GStreamer | Apache-2.0; Chrome and GStreamer under their own terms |
 | coturn 4.19.2 (optional) | Meet's relay | BSD-3-Clause |
 | whisper.cpp and its Silero voice detection model (optional) | Live captions | MIT |
 | llama.cpp (optional) | Live captions | MIT |

@@ -68,7 +68,7 @@ function composeFile(s) {
     `    networks: {internet: {ipv4_address: ${LIVEKIT2}}}`);
   y.push("  valkey:", "    image: valkey/valkey:9.2.2-alpine", "    labels: {riwaq.env: test}", `    networks: {internet: {ipv4_address: ${VALKEY}}}`);
   // Egress: LiveKit's recorder, writing into a directory the harness reads afterwards.
-  y.push("  egress:", "    image: livekit/egress:v1.15.0@sha256:ac244a40268ce1dd1510fbff6eb529609ec68aceff1602343f79be8ca08c355b",
+  y.push("  egress:", "    image: livekit/egress:v1.16.0@sha256:3d8094b76705887c544ebbfa322524570e4a20a9aec1d44373c8d2147bee1985",
     "    labels: {riwaq.env: test}", "    shm_size: 1gb", "    environment:", "      EGRESS_CONFIG_BODY: |", ...egress.split("\n").map((l) => "        " + l),
     `    volumes: [${JSON.stringify(join(out, "recordings") + ":/recordings")}]`,
     `    networks: {internet: {ipv4_address: ${EGRESS}}}`, "    depends_on: [valkey, livekit]");
