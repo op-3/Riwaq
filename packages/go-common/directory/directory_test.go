@@ -107,6 +107,18 @@ func TestAccessRule(t *testing.T) {
 	}
 	c.Apply([]Change{ch("access", "drive", `{"appId":"drive","groups":[{"groupId":"`+dept+`","allow":true}],"people":[{"userId":"`+noura+`","allow":false,"until":"`+later+`"},{"userId":"`+omar+`","allow":true,"until":null}]}`)})
 
+	// An app's own navigation: the other apps the person may open now, where they are, and nothing about the rest.
+	c.Apply([]Change{ch("app", "meet", `{"id":"meet","state":"on","core":false,"url":"/meet/"}`), ch("app", "drive", `{"id":"drive","state":"on","core":false,"url":"/drive/","address":"https://drive.example"}`)})
+	if l := c.LinksFor(omar, "meet", now); len(l) != 1 || l[0] != (AppLink{ID: "drive", URL: "https://drive.example/"}) {
+		t.Errorf("from Meet he can go to Drive: %+v", l)
+	}
+	if l := c.LinksFor(omar, "drive", now); l == nil || len(l) != 0 {
+		t.Errorf("he may not open Meet, and the app he is in is not another app: %#v", l)
+	}
+	if l := c.LinksFor(noura, "meet", now); len(l) != 0 {
+		t.Errorf("Drive is blocked for her: %+v", l)
+	}
+
 	// Leaving the last group, maintenance, the app off, suspension, deletion.
 	c.Apply([]Change{person(noura, "active", "")})
 	if d := c.MayOpen("drive", noura, now.Add(2*time.Hour)); d.Allowed {
@@ -116,6 +128,9 @@ func TestAccessRule(t *testing.T) {
 	want(t, c, "drive", omar, false, "maintenance")
 	if l := c.AppsFor(omar, now); len(l) != 1 || !l[0].Maintenance {
 		t.Errorf("in maintenance the launcher shows it as such: %+v", l)
+	}
+	if l := c.LinksFor(omar, "meet", now); len(l) != 0 {
+		t.Errorf("in maintenance it can't be opened from another app: %+v", l)
 	}
 	c.Apply([]Change{ch("app", "drive", `{"id":"drive","state":"off","core":false}`)})
 	want(t, c, "drive", omar, false, "app_off")

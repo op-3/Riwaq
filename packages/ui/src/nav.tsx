@@ -1,4 +1,7 @@
-import { isValidElement, useEffect, useRef, type ReactNode } from "react";
+import drive from "@riwaq/assets/brand/app-icons/drive.svg";
+import meet from "@riwaq/assets/brand/app-icons/meet.svg";
+import portalIcon from "@riwaq/assets/brand/app-icons/portal.svg";
+import { isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { useI18n } from "@riwaq/i18n";
 import { IconButton } from "./button";
@@ -26,6 +29,37 @@ export function Rail({ logo, home, label, items }: { logo: string; home: string;
         ))}
       </ul>
     </nav>
+  );
+}
+
+export type AppLink = { id: string; url: string };
+const APP_ICONS: Record<string, string> = { drive, meet };
+
+/**
+ * The apps in a product's dark rail: the one that is open, the others this person may open, and Portal. The server says
+ * which; it is asked again when the person comes back to the page, so an app they were just given appears.
+ */
+export function AppLinks({ current, apps, portal, refresh }: { current: string; apps: AppLink[]; portal: string; refresh: () => Promise<AppLink[]> }) {
+  const { t } = useI18n();
+  const [others, setOthers] = useState(apps);
+  const ask = useRef(refresh);
+  useEffect(() => { ask.current = refresh; });
+  useEffect(() => {
+    // Without an answer the rail keeps what it had; the page itself reports a lost connection or session.
+    const back = () => { if (document.visibilityState === "visible") ask.current().then(setOthers, () => {}); };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, []);
+  // An app this version does not know by name is shown by its ID, with a plain icon.
+  const name = (id: string) => { const text = t(`ui.apps.${id}`); return text === `ui.apps.${id}` ? id : text; };
+  const icon = (id: string) => (APP_ICONS[id] ? <img src={APP_ICONS[id]} alt="" width={44} height={44} /> : <Icon name="app-window" size={24} />);
+  const link = "flex size-60 shrink-0 items-center justify-center rounded-lg text-on-dark hover:bg-ink-2";
+  return (
+    <>
+      <span aria-current="page" title={name(current)} className="flex size-60 shrink-0 items-center justify-center rounded-lg bg-ink-2">{icon(current)}</span>
+      {others.map((a) => <a key={a.id} href={a.url} aria-label={name(a.id)} title={name(a.id)} className={link}>{icon(a.id)}</a>)}
+      <a href={portal} aria-label={t("ui.allApps")} title={t("ui.allApps")} className={link}><img src={portalIcon} alt="" width={44} height={44} /></a>
+    </>
   );
 }
 

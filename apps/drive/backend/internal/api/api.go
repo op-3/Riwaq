@@ -161,15 +161,12 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 	ses := session.From(r.Context())
 	p, _ := s.Directory.Copy.Person(ses.UserID) // mayUseDrive found them
 	o := s.Directory.Copy.Organization()
-	// Where Portal is: its own address in the subdomain layout, its path on the shared domain otherwise.
 	portal := "/"
 	if a, ok := s.Directory.Copy.App("portal"); ok {
-		if portal = a.URL; a.Address != "" {
-			portal = strings.TrimRight(a.Address, "/") + "/"
-		}
+		portal = a.Link()
 	}
 	rules := s.Files.Rules()
-	httpx.JSON(w, http.StatusOK, map[string]any{"id": p.ID, "portal": portal, "firstName": p.FirstName, "name": p.Name(), "email": p.Email, "lang": p.Lang,
+	httpx.JSON(w, http.StatusOK, map[string]any{"id": p.ID, "portal": portal, "apps": s.Directory.Copy.LinksFor(ses.UserID, "drive", time.Now()), "firstName": p.FirstName, "name": p.Name(), "email": p.Email, "lang": p.Lang,
 		"photoVersion": p.PhotoVersion, "organization": map[string]string{"nameEn": o.NameEn, "nameAr": o.NameAr},
 		"links": map[string]any{"outside": o.DriveOutsideLinks, "days": o.DriveLinkDays, "password": o.DriveLinkPassword,
 			"download": o.DriveLinkDownload == nil || *o.DriveLinkDownload},

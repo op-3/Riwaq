@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { I18nProvider } from "@riwaq/i18n";
-import { Dialog, Field, PageTitle, Pagination, Table, Tabs, TextInput } from "./index";
+import { AppLinks, Dialog, Field, PageTitle, Pagination, Table, Tabs, TextInput } from "./index";
 import ui from "./messages";
 
 // jsdom has no modal dialogs.
@@ -71,4 +71,22 @@ it("scrolls the open tab into view only once the page has its direction", () => 
   Element.prototype.scrollIntoView = function () { seen.push(document.documentElement.dir); };
   wrap(<Tabs items={[{ to: "/", label: "الأشخاص" }]} label="الأقسام" />, "ar");
   expect(seen).toEqual(["rtl"]);
+});
+
+it("shows the other apps a person may open, and one they are given while the page is open", async () => {
+  const drive = { id: "drive", url: "/drive/" };
+  const refresh = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue([drive, { id: "notes", url: "/notes/" }]);
+  const view = wrap(<AppLinks current="meet" apps={[drive]} portal="/" refresh={refresh} />);
+  const links = () => screen.getAllByRole("link").map((l) => [l.getAttribute("aria-label"), l.getAttribute("href")]);
+  expect(links()).toEqual([["Drive", "/drive/"], ["All apps", "/"]]);
+  expect(view.container.querySelector("[aria-current=page]")?.getAttribute("title")).toBe("Meet");
+  document.dispatchEvent(new Event("visibilitychange")); // no answer: the rail keeps what it had
+  await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(links()).toHaveLength(2);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await screen.findByLabelText("notes");
+  expect(links()).toEqual([["Drive", "/drive/"], ["notes", "/notes/"], ["All apps", "/"]]);
+  cleanup();
+  wrap(<AppLinks current="drive" apps={[{ id: "meet", url: "/meet/" }]} portal="/" refresh={refresh} />, "ar");
+  expect(links()).toEqual([["الاجتماعات", "/meet/"], ["كل التطبيقات", "/"]]);
 });

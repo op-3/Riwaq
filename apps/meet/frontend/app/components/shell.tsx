@@ -1,11 +1,10 @@
 import meetIcon from "@riwaq/assets/brand/app-icons/meet.svg";
-import portalIcon from "@riwaq/assets/brand/app-icons/portal.svg";
 import mark from "@riwaq/assets/brand/logo/riwaq-mark-light.svg";
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 import { useI18n } from "@riwaq/i18n";
-import { Avatar, Icon, Menu, type IconName } from "@riwaq/ui";
-import { signOut, type Me } from "../lib/api";
+import { AppLinks, Avatar, Icon, Menu, type IconName } from "@riwaq/ui";
+import { api, signOut, type Me } from "../lib/api";
 
 const NAV: { to: string; icon: IconName; key: string; end?: boolean }[] = [
   { to: "/", icon: "house", key: "home", end: true },
@@ -15,15 +14,14 @@ const NAV: { to: string; icon: IconName; key: string; end?: boolean }[] = [
   { to: "/settings", icon: "settings", key: "settings" },
 ];
 
-/** The dark rail: Riwaq, this app, the other apps (in Portal), and the account. */
+/** The dark rail: Riwaq, this app, the other apps this person may open, Portal, and the account. */
 export function Rail({ me }: { me: Me }) {
   const { t, lang, setLang } = useI18n();
   const other = lang === "ar" ? "en" : "ar";
   return (
     <nav aria-label={t("nav.apps")} className="sticky top-0 hidden h-dvh w-84 shrink-0 flex-col items-center gap-12 py-24 md:flex">
       <a href={me.portal} aria-label={t("nav.portal")} className="mb-24 flex size-48 items-center justify-center"><img src={mark} alt="" width={40} height={40} /></a>
-      <span aria-current="page" title={t("brand.meet")} className="flex size-60 items-center justify-center rounded-lg bg-ink-2"><img src={meetIcon} alt="" width={44} height={44} /></span>
-      <a href={me.portal} aria-label={t("nav.allApps")} title={t("nav.allApps")} className="flex size-60 items-center justify-center rounded-lg hover:bg-ink-2"><img src={portalIcon} alt="" width={44} height={44} /></a>
+      <AppLinks current="meet" apps={me.apps} portal={me.portal} refresh={() => api.get<Me>("/me").then((m) => m.apps)} />
       <div className="mt-auto">
         <Menu label={`${t("menu.account")}: ${me.name}`} className="min-w-240" triggerClassName="flex size-52 items-center justify-center rounded-pill"
           trigger={<Avatar name={me.name} size={44} />}

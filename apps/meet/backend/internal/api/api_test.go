@@ -272,6 +272,16 @@ func (c *conn) next(typ string) map[string]any {
 
 func TestMeetingsAndJoining(t *testing.T) {
 	w := start(t)
+	// The other apps in the navigation: only the ones this person may open.
+	w.feed.add("access", "drive", `{"appId":"drive","groups":[],"people":[{"userId":"`+noura+`","allow":true,"until":null}]}`)
+	if _, err := w.reader.Step(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for who, apps := range map[string]string{noura: `"apps":[{"id":"drive","url":"/drive/"}]`, omar: `"apps":[]`} {
+		if a := w.send(who, "GET", "/api/v1/me", nil); a.status != 200 || !strings.Contains(string(a.body), apps) {
+			t.Errorf("other apps: want %s, got %d %s", apps, a.status, a.body)
+		}
+	}
 	starts := time.Now().Add(time.Hour).UTC().Truncate(time.Minute)
 	create := map[string]any{"kind": "scheduled", "title": "Weekly review", "startsAt": starts, "minutes": 45, "timeZone": "Asia/Muscat",
 		"access": "invited_and_guests", "waitingRoom": "guests", "notify": true,

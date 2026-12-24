@@ -177,15 +177,13 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 	o := s.Directory.Copy.Organization()
 	portal := "/"
 	if a, ok := s.Directory.Copy.App("portal"); ok {
-		if portal = a.URL; a.Address != "" {
-			portal = strings.TrimRight(a.Address, "/") + "/"
-		}
+		portal = a.Link()
 	}
 	pol, media, err := s.Meetings.Rules(r.Context())
 	if err != nil {
 		return err
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"id": p.ID, "portal": portal, "firstName": p.FirstName, "name": p.Name(), "email": p.Email,
+	httpx.JSON(w, http.StatusOK, map[string]any{"id": p.ID, "portal": portal, "apps": s.Directory.Copy.LinksFor(ses.UserID, "meet", time.Now()), "firstName": p.FirstName, "name": p.Name(), "email": p.Email,
 		"lang": p.Lang, "photoVersion": p.PhotoVersion, "organization": map[string]string{"nameEn": o.NameEn, "nameAr": o.NameAr},
 		"may": map[string]any{
 			"create": pol.MayCreate(s.Directory.Copy.GroupsOf, ses.UserID),

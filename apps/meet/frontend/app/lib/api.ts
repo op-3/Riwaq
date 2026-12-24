@@ -1,5 +1,6 @@
 import type { Limits } from "../media/limits";
 import { createClient } from "@riwaq/api-client";
+import type { AppLink } from "@riwaq/ui";
 
 /** Meet's public path: "/meet/" on a shared domain, "/" on its own. */
 export const base = import.meta.env.BASE_URL;
@@ -33,6 +34,8 @@ export type Mode = "direct" | "host" | "sfu";
 
 export type Me = {
   id: string; firstName: string; name: string; email: string; lang: string; photoVersion: number; portal: string;
+  /** The other apps this person may open now. */
+  apps: AppLink[];
   organization: { nameEn: string; nameAr: string };
   may: { create: boolean; record: boolean };
   rules: {

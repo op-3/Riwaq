@@ -226,6 +226,16 @@ func TestDriveAPI(t *testing.T) {
 	f.add("access", "drive", `{"appId":"drive","groups":[{"groupId":"`+team+`","allow":true}],"people":[]}`)
 	w.read()
 
+	// The other apps in the navigation: only the ones this person may open.
+	f.add("app", "meet", `{"id":"meet","state":"on","core":false,"url":"/meet/"}`)
+	f.add("access", "meet", `{"appId":"meet","groups":[],"people":[{"userId":"`+noura+`","allow":true,"until":null}]}`)
+	w.read()
+	for who, apps := range map[string]string{noura: `"apps":[{"id":"meet","url":"/meet/"}]`, omar: `"apps":[]`} {
+		if a := w.do(who, "GET", "/api/v1/me", nil); a.status != 200 || !bytes.Contains(a.body, []byte(apps)) {
+			t.Errorf("other apps: want %s, got %d %s", apps, a.status, a.body)
+		}
+	}
+
 	// Signed out, from another site, without access: refused.
 	if a := w.do("", "GET", "/api/v1/items", nil); a.status != 401 {
 		t.Errorf("signed out: %d", a.status)

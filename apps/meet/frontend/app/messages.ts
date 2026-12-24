@@ -5,7 +5,7 @@ const en: Messages = {
   ui: uiMessages.en,
   brand: { meet: "Meet", product: "Riwaq Meet", riwaq: "Riwaq" },
   nav: {
-    apps: "Apps", portal: "Riwaq Portal", allApps: "All apps", places: "Meet",
+    apps: "Apps", portal: "Riwaq Portal", places: "Meet",
     home: "Home", upcoming: "Upcoming", history: "History", recordings: "Recordings", settings: "Settings",
   },
   menu: { account: "Account", language: "Language", signOut: "Sign out" },
@@ -352,7 +352,7 @@ const ar: Messages = {
   ui: uiMessages.ar,
   brand: { meet: "الاجتماعات", product: "اجتماعات رِواق", riwaq: "رِواق" },
   nav: {
-    apps: "التطبيقات", portal: "بوابة رِواق", allApps: "كل التطبيقات", places: "الاجتماعات",
+    apps: "التطبيقات", portal: "بوابة رِواق", places: "الاجتماعات",
     home: "الرئيسية", upcoming: "القادمة", history: "السجل", recordings: "التسجيلات", settings: "الإعدادات",
   },
   menu: { account: "الحساب", language: "اللغة", signOut: "تسجيل الخروج" },

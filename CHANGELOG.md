@@ -35,6 +35,8 @@ All notable changes to Riwaq are recorded here. The format follows
 
 ### Fixed
 
+- The dark bar in Drive and Meet shows the other apps the person may open. Before, it showed only the app itself and
+  Portal.
 - In Arabic, a long password no longer runs under the button that shows it.
 - After a power cut the sign-in service started about 20 seconds late and took itself for part of a broken cluster. It
   now runs as the single server it is.

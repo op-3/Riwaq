@@ -1,4 +1,5 @@
 import { createClient } from "@riwaq/api-client";
+import type { AppLink } from "@riwaq/ui";
 
 /** Drive's public path: "/drive/" on a shared domain, "/" on its own. */
 export const base = import.meta.env.BASE_URL;
@@ -34,6 +35,8 @@ export const archiveURL = (ids: string[]) => `${base}api/v1/archive?ids=${ids.jo
 
 export type Me = {
   id: string; firstName: string; name: string; email: string; lang: string; photoVersion: number; portal: string;
+  /** The other apps this person may open now. */
+  apps: AppLink[];
   organization: { nameEn: string; nameAr: string };
   /** The organization's policy for links: whether people outside may be given one, and for how many days at most (0: no limit). */
   links: { outside: boolean; days: number; password: boolean; download: boolean };

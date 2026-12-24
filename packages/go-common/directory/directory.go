@@ -69,6 +69,14 @@ type App struct {
 	Address string `json:"address"` // the full address, when the installation knows it
 }
 
+// Link is where the app is opened: its own address in the subdomain layout, its path on the shared domain otherwise.
+func (a App) Link() string {
+	if a.Address != "" {
+		return strings.TrimRight(a.Address, "/") + "/"
+	}
+	return a.URL
+}
+
 type Organization struct {
 	NameEn      string `json:"nameEn"`
 	NameAr      string `json:"nameAr"`
@@ -343,6 +351,23 @@ func (c *Copy) AppsFor(userID string, now time.Time) []Listed {
 		out = append(out, Listed{App: a, Maintenance: a.State == "maintenance"})
 	}
 	slices.SortFunc(out, func(x, y Listed) int { return strings.Compare(x.ID, y.ID) })
+	return out
+}
+
+// AppLink is another app in an app's own navigation.
+type AppLink struct {
+	ID  string `json:"id"`
+	URL string `json:"url"`
+}
+
+// LinksFor lists the other products a person may open now, for the navigation of the app they are in. It is never nil.
+func (c *Copy) LinksFor(userID, current string, now time.Time) []AppLink {
+	out := []AppLink{}
+	for _, a := range c.AppsFor(userID, now) {
+		if a.ID != current && !a.Maintenance {
+			out = append(out, AppLink{ID: a.ID, URL: a.Link()})
+		}
+	}
 	return out
 }
 

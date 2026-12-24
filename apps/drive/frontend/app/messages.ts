@@ -6,7 +6,7 @@ const en: Messages = {
   brand: { drive: "Drive", riwaq: "Riwaq" },
   nav: {
     drives: "Shared drives", shared: "Shared with me", sharedShort: "Shared", withMe: "With me",
-    apps: "Apps", portal: "Riwaq Portal", allApps: "All apps", places: "Drive", home: "Home", myDrive: "My Drive", recent: "Recent",
+    apps: "Apps", portal: "Riwaq Portal", places: "Drive", home: "Home", myDrive: "My Drive", recent: "Recent",
     starred: "Starred", trash: "Trash", storage: "Storage", files: "Files", me: "Storage",
   },
   menu: { account: "Account", language: "Language", signOut: "Sign out" },
@@ -249,7 +249,7 @@ const ar: Messages = {
   brand: { drive: "درايف", riwaq: "رِواق" },
   nav: {
     drives: "الأقراص المشتركة", shared: "تمت مشاركته معي", sharedShort: "المشترك", withMe: "معي",
-    apps: "التطبيقات", portal: "بوابة رِواق", allApps: "كل التطبيقات", places: "درايف", home: "الرئيسية", myDrive: "ملفاتي", recent: "الأخيرة",
+    apps: "التطبيقات", portal: "بوابة رِواق", places: "درايف", home: "الرئيسية", myDrive: "ملفاتي", recent: "الأخيرة",
     starred: "المميزة", trash: "المهملات", storage: "التخزين", files: "الملفات", me: "التخزين",
   },
   menu: { account: "الحساب", language: "اللغة", signOut: "تسجيل الخروج" },

@@ -161,7 +161,7 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) error {
 	out := make([]launcherApp, len(listed))
 	var wg sync.WaitGroup
 	for i, a := range listed {
-		out[i] = launcherApp{ID: a.ID, URL: address(a.App), State: "maintenance"}
+		out[i] = launcherApp{ID: a.ID, URL: a.Link(), State: "maintenance"}
 		if a.Maintenance {
 			continue
 		}
@@ -190,7 +190,7 @@ func (s *Server) app(w http.ResponseWriter, r *http.Request) error {
 	d := s.Directory.Copy.MayOpen(id, session.From(r.Context()).UserID, s.Now())
 	out := opening{launcherApp: launcherApp{ID: id, State: a.State}, Allowed: d.Allowed, Reason: d.Reason, EndedAt: d.EndedAt}
 	if d.Allowed {
-		out.URL = address(a)
+		out.URL = a.Link()
 		if out.State = s.state(r.Context(), id); out.State == "unavailable" {
 			out.Allowed, out.Reason = false, "unavailable"
 		}
@@ -203,13 +203,6 @@ func (s *Server) app(w http.ResponseWriter, r *http.Request) error {
 }
 
 // address is where people open an app: its own address when it has one, otherwise its path on this server.
-func address(a directory.App) string {
-	if a.Address != "" {
-		return strings.TrimRight(a.Address, "/") + "/"
-	}
-	return a.URL
-}
-
 // state is "on" when the product answers its readiness check (or has none), "unavailable" otherwise.
 func (s *Server) state(ctx context.Context, id string) string {
 	url, checked := s.Health[id]
