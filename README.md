@@ -108,6 +108,9 @@ Docker from Docker's signed repository if needed, and prints the server's addres
 Open one of the addresses in a browser and enter the code: the wizard then sets up the organization, its first
 administrator, its domain and its certificate.
 
+Drive and Meet open for nobody until they are given to somebody, and that includes the first administrator. In Admin,
+under **Apps**, open the app's **Access** and add people or groups; the group **All staff** is everyone.
+
 **Updates.** Riwaq Admin checks this repository's releases for new versions and shows them under Updates, where
 an administrator installs them; a failed update is rolled back. An organization that wants no outside connection
 empties `RIWAQ_RELEASE_REPOSITORY` in `/opt/riwaq/config/riwaq.env` and installs offline packages instead, under

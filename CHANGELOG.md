@@ -6,7 +6,7 @@ All notable changes to Riwaq are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.2.0] - unreleased
+## [0.2.0] - 2026-12-24
 
 ### Added
 
