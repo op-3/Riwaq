@@ -76,6 +76,8 @@ docker run -d --name "$name" --hostname riwaq-server --label riwaq.env=install-t
 for i in $(seq 1 30); do docker exec "$name" systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && break; sleep 1; done
 
 # The bundle is copied as a customer would unpack it: the installer runs from its own directory.
+# As behind many routers, the server can't reach itself at its public address: recording must not depend on that.
+docker exec "$name" ip route add blackhole "$RIWAQ_MEDIA_IP/32"
 docker exec "$name" sh -c 'cp -r /bundle /root/riwaq && chmod +x /root/riwaq/install.sh'
 
 # RIWAQ_TEST_STORE=classic: a server whose Docker keeps images as before version 29, where an image has another identity.

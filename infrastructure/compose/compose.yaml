@@ -388,6 +388,9 @@ services:
           # Only on the network its port is published to. It is on two, and offers its public address for one of them:
           # for the wrong one, nobody would be answered over UDP.
           ips: { includes: ["${RIWAQ_EDGE_SUBNET}"] }
+          # That network's own address is offered too, for the recorder: behind many routers a server can't reach
+          # itself at its public address.
+          advertise_internal_ip: true
           udp_port: ${MEET_UDP_PORT:-7882}
           tcp_port: ${MEET_TCP_PORT:-7881}
           turn_servers:
