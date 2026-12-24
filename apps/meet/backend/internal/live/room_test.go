@@ -229,6 +229,40 @@ func TestResumeKeepsTheSameParticipant(t *testing.T) {
 	})
 }
 
+// A page loaded again comes without the code of its old connection, whose place is still kept for a while.
+func TestAPageLoadedAgainIsNotOneMorePerson(t *testing.T) {
+	r := newRoom(t, &fakeMedia{up: true}, all)
+	a := join(t, r, "a", Caps{})
+	b := join(t, r, "b", Caps{})
+	r.Do(func(r *Room) { r.locked = true })
+	r.Lost(a.out)
+	again := join(t, r, "a", Caps{}) // was in it, so a locked meeting lets them back
+	r.Do(func(r *Room) {
+		if len(r.peers) != 2 || r.peers[a.out.Peer.ID] != nil || r.peers[again.out.Peer.ID] == nil {
+			t.Errorf("%d people, the old place is still there: %v", len(r.peers), r.peers[a.out.Peer.ID] != nil)
+		}
+		if r.mode.Mode != Direct {
+			t.Errorf("two people connect by %q", r.mode.Mode)
+		}
+	})
+	if l := b.next("leave"); l["id"] != a.out.Peer.ID || l["reason"] != "replaced" {
+		t.Fatalf("b was told %v", l)
+	}
+	// Another device of theirs that is connected stays, and nobody else profits from a lost place.
+	r.Do(func(r *Room) { r.locked = false })
+	join(t, r, "b", Caps{})
+	r.Lost(again.out)
+	r.Do(func(r *Room) {
+		r.locked = true
+		if len(r.peers) != 3 {
+			t.Errorf("%d places, not 3", len(r.peers))
+		}
+	})
+	if o, _ := r.Join(context.Background(), Identity{Name: "x", User: "x", Role: RoleMember}, Caps{}, "", false); o.Refused != "locked" {
+		t.Fatalf("a stranger was not refused: %+v", o)
+	}
+}
+
 func TestAwayTooLongLeaves(t *testing.T) {
 	r := newRoom(t, &fakeMedia{}, all)
 	a := join(t, r, "a", Caps{})

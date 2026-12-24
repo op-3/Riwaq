@@ -435,7 +435,9 @@ func (r *Room) join(q *joinReq) {
 	// Someone coming back from a breakout room was let in already: no lock, limit or waiting room again.
 	before, was := r.back(q.who)
 	back := before != nil
-	if why := r.refuse(q); why != "" && !back {
+	// So was someone whose page was loaded again: their place is still kept (admit gives it up for the new one).
+	known := back || len(r.lostOf(q.who)) > 0
+	if why := r.refuse(q); why != "" && !known {
 		q.reply <- Out{Refused: why}
 		return
 	}
@@ -445,12 +447,23 @@ func (r *Room) join(q *joinReq) {
 	if back {
 		p.visit, p.meter = before.visit, before.meter
 	}
-	if wait := r.waitFor(q); wait != "" && !back {
+	if wait := r.waitFor(q); wait != "" && !known {
 		r.toLobby(p, wait, q.reply)
 		return
 	}
 	q.reply <- Out{Peer: p, Send: p.out, Kick: p.kick}
 	r.admit(p)
+}
+
+// lostOf is where this person is still in the meeting, but without a connection.
+func (r *Room) lostOf(who Identity) []*Peer {
+	var lost []*Peer
+	for _, id := range r.order {
+		if p := r.peers[id]; p != nil && !p.away.IsZero() && p.Who.key() == who.key() {
+			lost = append(lost, p)
+		}
+	}
+	return lost
 }
 
 // admit brings someone into the meeting: from the door, or from the waiting room.
@@ -459,6 +472,9 @@ func (r *Room) admit(p *Peer) {
 	p.joined = r.cfg.Now()
 	if r.startedAt.IsZero() {
 		r.startedAt = p.joined
+	}
+	for _, old := range r.lostOf(p.Who) {
+		r.drop(old, "replaced") // the same person, not one more: nobody sees them twice, no mode counts them twice
 	}
 	r.peers[p.ID] = p
 	r.order = append(r.order, p.ID)
@@ -545,6 +561,14 @@ func (r *Room) remove(p *Peer, reason string) {
 	if r.peers[p.ID] != p {
 		return
 	}
+	r.drop(p, reason)
+	if len(r.peers) > 0 {
+		r.reconsider(reason)
+	}
+}
+
+// drop is remove without choosing again how the others connect.
+func (r *Room) drop(p *Peer, reason string) {
 	delete(r.peers, p.ID)
 	r.order = r.without(p.ID)
 	for _, o := range r.peers {
@@ -569,9 +593,6 @@ func (r *Room) remove(p *Peer, reason string) {
 	if r.cfg.Events != nil {
 		r.cfg.Events.Measured(p)
 		r.cfg.Events.Left(p, reason)
-	}
-	if len(r.peers) > 0 {
-		r.reconsider(reason)
 	}
 }
 
