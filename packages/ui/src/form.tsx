@@ -41,7 +41,7 @@ export function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) {
   const { t } = useI18n();
   return (
     <>
-      <input {...useFieldProps()} {...props} type={visible ? "text" : "password"} dir="ltr" className={cx(control, "pe-44 rtl:text-right")} />
+      <input {...useFieldProps()} {...props} type={visible ? "text" : "password"} dir="ltr" className={cx(control, "pe-44 rtl:pe-12 rtl:ps-44 rtl:text-right")} />
       <button type="button" aria-pressed={visible} aria-label={t("ui.showPassword")} onClick={() => setVisible(!visible)} className="absolute end-4 top-4 flex size-34 items-center justify-center rounded-sm text-muted">
         <Icon name={visible ? "eye-off" : "eye"} />
       </button>

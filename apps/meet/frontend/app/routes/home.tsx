@@ -114,7 +114,7 @@ function JoinBox() {
         <div className="relative min-w-0 flex-1">
           <span className="pointer-events-none absolute inset-y-0 start-14 flex items-center text-muted"><Icon name="link" size={16} /></span>
           <TextInput id="join-code" ltr value={typed} placeholder={t("home.joinPlaceholder")} autoComplete="off" spellCheck={false} aria-invalid={bad || undefined}
-            aria-describedby="join-hint" className="ps-40" onChange={(e) => { setTyped(e.target.value); setBad(false); }} />
+            aria-describedby="join-hint" className="ps-40 rtl:ps-12 rtl:pe-40" onChange={(e) => { setTyped(e.target.value); setBad(false); }} />
         </div>
         <Button type="submit" kind="secondary" disabled={!typed.trim()}>{t("home.joinButton")}</Button>
       </div>

@@ -35,6 +35,7 @@ All notable changes to Riwaq are recorded here. The format follows
 
 ### Fixed
 
+- In Arabic, a long password no longer runs under the button that shows it.
 - After a power cut the sign-in service started about 20 seconds late and took itself for part of a broken cluster. It
   now runs as the single server it is.
 - Restoring a backup made before an app was installed takes that app away again. Before, its services kept running
