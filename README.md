@@ -27,7 +27,7 @@ stay on that server, and every screen works in Arabic and English from the same 
 ## What is in it
 
 <p align="center">
-  <img src=".github/assets/ecosystem.png" alt="Riwaq Admin, Riwaq SSO, Riwaq Portal and Riwaq Drive, on Riwaq Agent and the installer" width="100%">
+  <img src=".github/assets/ecosystem.png" alt="Riwaq Admin, Riwaq SSO, Riwaq Portal, Riwaq Drive and Riwaq Meet, on Riwaq Agent and the installer" width="100%">
 </p>
 
 | | |
@@ -36,7 +36,7 @@ stay on that server, and every screen works in Arabic and English from the same 
 | **Riwaq SSO** | One sign-in for every app, built on Keycloak with Riwaq's own sign-in pages in both languages: two-step verification, password policies, directories and connected apps. |
 | **Riwaq Portal** | The page people start from. It shows each person the apps they may open, and nothing else. |
 | **Riwaq Drive** (optional) | Files for the organization: folders, resumable uploads, versions, previews of documents, images and PDFs, sharing with people and groups, links, Shared Drives, quotas, the organization's sharing rules, and optional malware scanning. |
-| **Riwaq Meet** (optional) | Video meetings on the organization's own server: scheduling with invitations, guests with a waiting room, screen sharing, chat, hands, polls and breakout rooms, end-to-end encryption for small sensitive meetings, recording into Riwaq Drive, and live captions in Arabic and English that never leave the server. |
+| **Riwaq Meet** (optional) | Video meetings on the organization's own server: scheduling with invitations, guests with a waiting room, screen sharing, blurred or drawn backgrounds, chat, hands, polls and breakout rooms, end-to-end encryption for small sensitive meetings, recording into Riwaq Drive, and live captions in Arabic and English that never leave the server. |
 
 Underneath them, **Riwaq Agent** and **the installer** install Riwaq from signed releases, apply updates with an
 automatic rollback, and take and restore backups. The Agent is the only part that can reach Docker.
@@ -53,6 +53,14 @@ All screenshots show a real Riwaq installation, set up for a fictional organizat
   <tr>
     <td><img src=".github/assets/drive-share.png" alt="Riwaq Drive: sharing a file with a group and a person"><br><sub><b>Drive</b>: sharing with people and groups</sub></td>
     <td><img src=".github/assets/people.png" alt="Riwaq Admin: people and their departments"><br><sub><b>Admin</b>: people, departments and roles</sub></td>
+  </tr>
+  <tr>
+    <td><img src=".github/assets/meet.png" alt="Riwaq Meet: a meeting in which someone shares a document"><br><sub><b>Meet</b>: a meeting with a shared screen</sub></td>
+    <td><img src=".github/assets/meet-home.png" alt="Riwaq Meet: the day's and the week's meetings"><br><sub><b>Meet</b>: start, join and schedule</sub></td>
+  </tr>
+  <tr>
+    <td><img src=".github/assets/meet-chat.png" alt="Riwaq Meet: chat in Arabic and English beside the meeting"><br><sub><b>Meet</b>: chat in both languages</sub></td>
+    <td><img src=".github/assets/meet-admin.png" alt="Riwaq Admin: the media servers of Riwaq Meet"><br><sub><b>Admin</b>: Meet's media servers</sub></td>
   </tr>
   <tr>
     <td><img src=".github/assets/monitoring.png" alt="Riwaq Admin: monitoring the server and services"><br><sub><b>Admin</b>: monitoring</sub></td>
@@ -175,7 +183,8 @@ To run Riwaq from source for development, see [CONTRIBUTING.md](CONTRIBUTING.md)
   the provider reports.
 - Invitations and password resets need a mail server, which an administrator sets up in Admin.
 - Riwaq Drive and Riwaq Meet are the apps in the Application Center. Other apps are not part of this release.
-- Riwaq Meet has been tested in desktop Chromium, and its basic calls in Firefox. Safari and phones have not been tested.
+- Riwaq Meet has been tested in desktop Chrome, and its ordinary and encrypted calls in Firefox. In a Linux build of WebKit, the engine
+  behind Safari, joining, watching and chatting worked, while encrypted meetings were not available. Safari itself and real phones have not been tested.
 - A meeting with end-to-end encryption can't be recorded, captioned or supervised.
 - Live captions make mistakes, more so with dialects, noise and people who talk at once. They are shown while people
   speak and are not kept.
